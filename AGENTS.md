@@ -31,4 +31,6 @@ use the editor.
 
 ## Application architecture
 - Use TanStack Start file routes and a shared CotiShell around the root Outlet to keep navigation consistent.
-- This first delivery is a UI prototype: all example data and simulated actions must be explicitly marked as demonstrations, with no browser persistence or real financial writes.
+- Without `VITE_SUPABASE_URL`, the app runs in demonstration mode: example data and simulated actions must be explicitly marked as demonstrations, with no browser persistence or real financial writes.
+- With Supabase configured, the app requires a sign-in (identifiant → `identifiant@<COTI_DOMAINE_COMPTES>`) and takes roles from the `mes_droits()` RPC. Screens not yet wired to the database must keep showing that their figures are demonstrations.
+- The database is the owner's own Supabase project, not Lovable Cloud. Its schema lives in `sql/` (numbered files, run by hand in the Supabase SQL editor; never edit an applied file, add a new one) with tests in `sql/tests/`. Financial writes go only through the SQL functions of `sql/0003-fonctions.sql`; `operations` and `journal` are append-only.

@@ -1,15 +1,25 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
-import { Bell, ChevronDown, ChevronsUpDown, HelpCircle, Menu, Search, Sparkles, X, ArrowUpRight, CircleHelp } from 'lucide-react';
+import { Bell, LogOut, ChevronDown, ChevronsUpDown, HelpCircle, Menu, Search, Sparkles, X, ArrowUpRight, CircleHelp } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog';
 import { navigation } from './coti-data';
+import { useSession, EcranAttente, EcranConnexion, EcranNouveauMotDePasse, EcranSansAcces, seDeconnecter } from './coti-session';
+import { initiales, rolesDisponibles } from '@/lib/coti-acces';
 
-const DemoContext = createContext({ role: 'Président', setRole: (_role: string) => {} });
+const TOUS_LES_ROLES = ['Président', 'Membre', 'Commissaire aux comptes', 'Trésorier', 'Secrétaire', 'Censeur', 'Conseiller', 'Administrateur'];
+
+const DemoContext = createContext({ role: 'Président', setRole: (_role: string) => {}, nom: 'Josué Magloire', reel: false });
 export const useDemo = () => useContext(DemoContext);
 export function Brand() { return <div className="brand"><span className="brand-mark">c<span /></span><span>coti<span className="brand-dot">.</span></span></div>; }
 export function CotiShell({ children }: { children: ReactNode }) {
-  const [role, setRole] = useState('Président');
+  const session = useSession();
+  const reel = session.mode === 'reel';
+  const droits = session.mode === 'reel' ? session.droits : null;
+  const vues = reel ? rolesDisponibles(droits) : TOUS_LES_ROLES;
+  const [choix, setRole] = useState('Président');
+  const role = vues.includes(choix) ? choix : (vues[0] ?? 'Membre');
+  const nom = reel ? (droits?.membre?.nom_complet ?? 'Administrateur') : 'Josué Magloire';
   const [mobile, setMobile] = useState(false);
   const [help, setHelp] = useState(false);
   const [hydrated, setHydrated] = useState(false);
@@ -17,9 +27,15 @@ export function CotiShell({ children }: { children: ReactNode }) {
   const location = useLocation();
   useEffect(() => { setHydrated(true); }, []);
   useEffect(() => { setMobile(false); setSearch(''); }, [location.pathname]);
+  if (session.mode === 'reel') {
+    if (session.etat === 'chargement') return <EcranAttente />;
+    if (session.etat === 'deconnecte') return <EcranConnexion />;
+    if (!session.droits || session.droits.type === 'aucun') return <EcranSansAcces message={session.erreur} />;
+    if (session.droits.membre?.doit_changer_mdp) return <EcranNouveauMotDePasse nom={session.droits.membre.nom_complet} />;
+  }
   const isMember = role === 'Membre';
   const visibleNav = navigation.filter(item => !isMember || ['', 'demandes', 'reunions', 'annonces', 'notifications', 'guide', 'souvenirs'].includes(item.slug));
-  return <DemoContext.Provider value={{ role, setRole }}><div className="app-shell">
+  return <DemoContext.Provider value={{ role, setRole, nom, reel }}><div className="app-shell">
     {mobile && <button className="sidebar-scrim" aria-label="Fermer la navigation" onClick={() => setMobile(false)} />}
     <aside className={`sidebar ${mobile ? 'open' : ''}`}>
       <Link to="/" aria-label="coti, accueil"><Brand /></Link>
@@ -28,8 +44,8 @@ export function CotiShell({ children }: { children: ReactNode }) {
       <div className="premium-card"><div><Sparkles size={16}/><strong>Votre espace Premium</strong></div><p>Tous les outils pour faire grandir votre association.</p><Link to="/$section" params={{ section: 'guide' }}>Découvrir les fonctionnalités <ArrowUpRight size={14}/></Link></div>
       <button className="sidebar-help" onClick={() => setHelp(true)}><CircleHelp size={18}/>Besoin d’un coup de main ?</button>
     </aside>
-    <div className="workspace"><header className="topbar"><div className="topbar-left"><button className="mobile-toggle icon-button" aria-label="Ouvrir la navigation" onClick={() => setMobile(true)}><Menu size={22}/></button><span>Espace {isMember ? 'membre' : 'bureau'}</span><span className="top-divider"/><span className="premium-badge"><Sparkles size={12}/> PREMIUM</span></div><div className="topbar-right"><div className="global-search"><Search size={17}/><input aria-label="Rechercher une rubrique" placeholder="Rechercher…" value={search} onChange={e => setSearch(e.target.value)}/><kbd>⌘ K</kbd>{search && <div className="search-results">{visibleNav.filter(n => n.name.toLowerCase().includes(search.toLowerCase())).map(n => <Link key={n.slug} to={n.slug ? '/$section' : '/'} {...(n.slug ? {params:{section:n.slug}} : {})}>{n.name}</Link>)}{!visibleNav.some(n => n.name.toLowerCase().includes(search.toLowerCase())) && <p>Aucune rubrique trouvée</p>}</div>}</div><button className="icon-button help-top" aria-label="Aide" onClick={() => setHelp(true)}><HelpCircle size={19}/></button><Link to="/$section" params={{ section: 'notifications' }} className="icon-button notification-button" aria-label="Notifications"><Bell size={19}/><i/></Link><span className="top-divider"/><div className="profile"><span className="avatar profile-avatar">JM</span><div><strong>Josué Magloire</strong><small>{role}</small></div>{hydrated && <Select value={role} onValueChange={setRole}><SelectTrigger aria-label="Choisir un rôle de démonstration" className="role-trigger"><ChevronDown size={14}/></SelectTrigger><SelectContent>{['Président', 'Membre', 'Commissaire aux comptes', 'Trésorier', 'Secrétaire', 'Censeur', 'Conseiller', 'Administrateur'].map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent></Select>}</div></div></header>
-      <div className="demo-bar"><span className="demo-dot"/><span>Mode démonstration <span className="demo-detail">· Données fictives, aucune opération réelle</span></span><span>Conception Premium</span></div>
+    <div className="workspace"><header className="topbar"><div className="topbar-left"><button className="mobile-toggle icon-button" aria-label="Ouvrir la navigation" onClick={() => setMobile(true)}><Menu size={22}/></button><span>Espace {isMember ? 'membre' : 'bureau'}</span><span className="top-divider"/><span className="premium-badge"><Sparkles size={12}/> PREMIUM</span></div><div className="topbar-right"><div className="global-search"><Search size={17}/><input aria-label="Rechercher une rubrique" placeholder="Rechercher…" value={search} onChange={e => setSearch(e.target.value)}/><kbd>⌘ K</kbd>{search && <div className="search-results">{visibleNav.filter(n => n.name.toLowerCase().includes(search.toLowerCase())).map(n => <Link key={n.slug} to={n.slug ? '/$section' : '/'} {...(n.slug ? {params:{section:n.slug}} : {})}>{n.name}</Link>)}{!visibleNav.some(n => n.name.toLowerCase().includes(search.toLowerCase())) && <p>Aucune rubrique trouvée</p>}</div>}</div><button className="icon-button help-top" aria-label="Aide" onClick={() => setHelp(true)}><HelpCircle size={19}/></button><Link to="/$section" params={{ section: 'notifications' }} className="icon-button notification-button" aria-label="Notifications"><Bell size={19}/><i/></Link><span className="top-divider"/><div className="profile"><span className="avatar profile-avatar">{initiales(nom)}</span><div><strong>{nom}</strong><small>{role}</small></div>{hydrated && vues.length > 1 && <Select value={role} onValueChange={setRole}><SelectTrigger aria-label={reel ? 'Changer de vue' : 'Choisir un rôle de démonstration'} className="role-trigger"><ChevronDown size={14}/></SelectTrigger><SelectContent>{vues.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent></Select>}{reel && <button className="icon-button" aria-label="Se déconnecter" title="Se déconnecter" onClick={() => void seDeconnecter()}><LogOut size={17}/></button>}</div></div></header>
+      <div className="demo-bar"><span className="demo-dot"/>{reel ? <span>Connecté <span className="demo-detail">· Les tableaux affichent encore des données de démonstration, sauf la gestion des comptes</span></span> : <span>Mode démonstration <span className="demo-detail">· Données fictives, aucune opération réelle</span></span>}<span>Formule Premium</span></div>
       <main>{children}</main><footer className="app-footer"><span>coti · Ensemble, on avance.</span><span>Un espace pensé pour votre association <span>♡</span></span></footer>
     </div>
     <Dialog open={help} onOpenChange={setHelp}><DialogContent><DialogTitle>Bienvenue dans coti</DialogTitle><DialogDescription>Ce prototype présente l’offre Premium avec des données fictives. Explorez les rubriques et changez de rôle pour découvrir l’espace membre. Aucun paiement ou enregistrement réel n’est effectué.</DialogDescription><Link to="/$section" params={{section:'guide'}} className="btn primary" onClick={() => setHelp(false)}>Consulter le guide</Link></DialogContent></Dialog>

@@ -1,0 +1,113 @@
+import { z } from "zod";
+
+// Règles d'accès partagées par le navigateur et les fonctions serveur. Aucun appel réseau ici :
+// les appels à Supabase sont dans coti-session.tsx et comptes.functions.ts.
+
+/** Domaine technique des comptes : aucune boîte mail n'existe derrière. */
+export function domaineComptes(): string {
+  const env = (typeof import.meta !== "undefined" ? import.meta.env : undefined) as
+    Record<string, string | undefined> | undefined;
+  const fromVite = env?.["VITE_COTI_DOMAINE_COMPTES"];
+  const fromNode = typeof process !== "undefined" ? process.env["COTI_DOMAINE_COMPTES"] : undefined;
+  return (fromVite || fromNode || "membres.coti.app").trim().toLowerCase();
+}
+
+export const normaliserIdentifiant = (identifiant: string) => identifiant.trim().toLowerCase();
+export const emailDuCompte = (identifiant: string) =>
+  `${normaliserIdentifiant(identifiant)}@${domaineComptes()}`;
+
+export const identifiantSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(
+    /^[a-z0-9][a-z0-9._-]{2,29}$/,
+    "Identifiant : 3 à 30 lettres sans accent, chiffres, point ou tiret.",
+  );
+
+export const motDePasseSchema = z
+  .string()
+  .min(8, "Le mot de passe doit faire au moins 8 caractères.")
+  .max(72, "Le mot de passe est trop long.");
+
+export type RoleBase =
+  "president" | "secretaire" | "censeur" | "commissaire" | "tresorier" | "conseiller";
+
+export type Droits = {
+  type: "admin" | "membre" | "aucun";
+  admin: boolean;
+  roles: RoleBase[];
+  membre: null | {
+    id: string;
+    identifiant: string;
+    nom_complet: string;
+    roles: RoleBase[];
+    doit_changer_mdp: boolean;
+  };
+};
+
+/** Noms des rôles tels que l'interface les affiche. */
+export const LIBELLE_ROLE: Record<RoleBase, string> = {
+  president: "Président",
+  commissaire: "Commissaire aux comptes",
+  tresorier: "Trésorier",
+  secretaire: "Secrétaire",
+  censeur: "Censeur",
+  conseiller: "Conseiller",
+};
+const ORDRE: RoleBase[] = [
+  "president",
+  "commissaire",
+  "tresorier",
+  "secretaire",
+  "censeur",
+  "conseiller",
+];
+
+/**
+ * Les vues que la personne connectée peut choisir dans l'interface, la principale en premier.
+ * Un membre du bureau reste un membre : la vue « Membre » lui est toujours proposée.
+ */
+export function rolesDisponibles(droits: Droits | null | undefined): string[] {
+  if (!droits) return [];
+  const vues: string[] = [];
+  if (droits.membre) {
+    for (const r of ORDRE) if (droits.roles.includes(r)) vues.push(LIBELLE_ROLE[r]);
+    vues.push("Membre");
+  }
+  if (droits.admin) vues.push("Administrateur");
+  return vues;
+}
+
+export function initiales(nom: string): string {
+  const mots = nom.trim().split(/\s+/).filter(Boolean);
+  const a = mots[0]?.[0] ?? "";
+  const b = mots.length > 1 ? (mots.at(-1)?.[0] ?? "") : (mots[0]?.[1] ?? "");
+  return (a + b).toUpperCase();
+}
+
+/** Mot de passe provisoire lisible : pas de 0/O ni de 1/l/I, pour le dicter sans erreur. */
+export function motDePasseProvisoire(longueur = 10): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  const tirages = new Uint32Array(longueur);
+  crypto.getRandomValues(tirages);
+  return Array.from(tirages, (n) => alphabet[n % alphabet.length]).join("");
+}
+
+/** Messages d'erreur de Supabase traduits pour les membres. */
+export function messageConnexion(brut: string): string {
+  if (/invalid login credentials/i.test(brut)) return "Identifiant ou mot de passe incorrect.";
+  if (/rate limit|too many/i.test(brut))
+    return "Trop d'essais. Patientez quelques minutes avant de réessayer.";
+  if (/network|fetch/i.test(brut))
+    return "Connexion internet impossible. Vérifiez le réseau et réessayez.";
+  return "La connexion a échoué. Réessayez dans un instant.";
+}
+
+/** Les erreurs levées par les fonctions SQL (exiger) sont déjà en français : on les garde. */
+export function messageServeur(brut: string | undefined): string {
+  if (!brut) return "L'opération a échoué.";
+  if (/permission denied|row-level security/i.test(brut))
+    return "Vous n'avez pas le droit de faire cette opération.";
+  return brut;
+}

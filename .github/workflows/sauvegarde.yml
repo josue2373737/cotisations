@@ -1,0 +1,34 @@
+# Sauvegarde de toute la base chaque nuit, chiffrée, gardée 30 jours dans GitHub (dépôt privé).
+# Secrets à créer dans GitHub :
+#   SUPABASE_DB_URL     chaîne de connexion « Session pooler » (Supabase → Connect), mot de passe compris
+#   SAUVEGARDE_PHRASE   phrase secrète de chiffrement (gardez-la aussi hors de GitHub)
+# Restaurer : gpg -d coti-AAAA-MM-JJ.sql.gz.gpg | gunzip > coti.sql, puis psql "<url>" -f coti.sql
+name: Sauvegarde Supabase
+on:
+  schedule:
+    - cron: "0 1 * * *" # chaque nuit à 2 h (heure du Cameroun)
+  workflow_dispatch:
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Exporter, compresser et chiffrer
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SAUVEGARDE_PHRASE: ${{ secrets.SAUVEGARDE_PHRASE }}
+        run: |
+          set -euo pipefail
+          jour=$(date -u +%Y-%m-%d)
+          docker run --rm postgres:17 pg_dump "$SUPABASE_DB_URL" --schema=public --no-owner --no-privileges \
+            | gzip -9 > "coti-$jour.sql.gz"
+          test -s "coti-$jour.sql.gz"
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$SAUVEGARDE_PHRASE" \
+            --symmetric --cipher-algo AES256 -o "coti-$jour.sql.gz.gpg" "coti-$jour.sql.gz"
+          rm "coti-$jour.sql.gz"
+          echo "JOUR=$jour" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coti-${{ env.JOUR }}
+          path: coti-*.sql.gz.gpg
+          retention-days: 30

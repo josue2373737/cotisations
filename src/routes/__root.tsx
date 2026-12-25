@@ -13,6 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { CotiShell } from "../components/coti-shell";
+import { SessionProvider } from "../components/coti-session";
 import { Toaster } from "sonner";
 
 function NotFoundComponent() {
@@ -85,7 +86,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "coti — Ensemble, on avance" },
       { name: "description", content: "La gestion claire et sereine de votre association et de votre tontine." },
-      { name: "author", content: "Lovable" },
+      { name: "author", content: "Peha Josué Magloire" },
       { property: "og:title", content: "coti — Ensemble, on avance" },
       { property: "og:description", content: "La gestion claire et sereine de votre association et de votre tontine." },
       { property: "og:type", content: "website" },
@@ -127,7 +128,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <CotiShell><Outlet /></CotiShell>
+      <SessionProvider><CotiShell><Outlet /></CotiShell></SessionProvider>
       <Toaster position="bottom-right" />
     </QueryClientProvider>
   );
