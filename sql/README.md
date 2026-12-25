@@ -10,7 +10,8 @@ On les exécute à la main dans l'éditeur SQL de Supabase, comme pour Mahol.
 | `0003-fonctions.sql` | Les fonctions de gestion : cotisations, circuit des demandes, remboursements, amendes, tour, bilans |
 | `0004-vues.sql` | Les calculs : caisse, soldes des membres, retards, chiffres par mois |
 | `0005-stockage.sql` | Les espaces de fichiers (pièces jointes, souvenirs) |
-| `setup-complet.sql` | Les cinq fichiers réunis, pour tout installer en une fois |
+| `0006-search-path.sql` | Correctif de sécurité (chemin de recherche des fonctions) |
+| `setup-complet.sql` | Les six fichiers réunis, pour tout installer en une fois |
 | `tests/tests-droits-et-calculs.sql` | 81 vérifications des droits et des calculs, qui ne laissent rien dans la base |
 
 ## 1. Créer le projet Supabase

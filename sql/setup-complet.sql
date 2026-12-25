@@ -1056,3 +1056,9 @@ create policy coti_souvenirs_envoi on storage.objects for insert to authenticate
               and name ~ '^[0-9a-f-]{36}\.(jpg|jpeg|png|webp|mp4)$');
 create policy coti_souvenirs_suppression on storage.objects for delete to authenticated
   using (bucket_id = 'souvenirs' and public.a_role('secretaire'));
+
+-- coti · 0006 : chemin de recherche fixe pour les 3 fonctions qui n'en avaient pas
+-- (signalé par l'outil de sécurité de Supabase).
+alter function public.exiger(boolean, text) set search_path = public;
+alter function public.interdire_modification() set search_path = public;
+alter function public.bilan_fige() set search_path = public;
