@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Application architecture
+- Use TanStack Start file routes and a shared CotiShell around the root Outlet to keep navigation consistent.
+- This first delivery is a UI prototype: all example data and simulated actions must be explicitly marked as demonstrations, with no browser persistence or real financial writes.
