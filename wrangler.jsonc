@@ -1,0 +1,11 @@
+// Réglages du site sur Cloudflare (le reste est généré au moment du build).
+// L'adresse et la clé publique de Supabase ne sont pas secrètes. La clé SUPABASE_SERVICE_ROLE_KEY,
+// elle, se met UNIQUEMENT comme secret dans le tableau de bord Cloudflare, jamais ici.
+{
+  "name": "coti",
+  "vars": {
+    "SUPABASE_URL": "https://djeqfhjtntlgwqhcchux.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_ivgjZEZf83Vy3ueoXoVqpA_uj6rr3cO",
+    "COTI_DOMAINE_COMPTES": "membres.coti.app"
+  }
+}

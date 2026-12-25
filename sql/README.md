@@ -64,8 +64,10 @@ update public.parametres set
 
 ## 6. Brancher le site
 
-Copie `.env.example` en `.env` (en local) et ajoute les mêmes variables au site sur Cloudflare.
-`SUPABASE_SERVICE_ROLE_KEY` est **secrète** : seulement en secret Cloudflare, jamais dans le code.
+En local, copie `.env.example` en `.env`. En ligne, les valeurs publiques sont déjà dans le dépôt
+(`.env.production` pour le navigateur, `wrangler.jsonc` pour le serveur) : sur Cloudflare, il n'y a
+qu'**un seul secret** à ajouter, `SUPABASE_SERVICE_ROLE_KEY` (Worker « coti » → Settings → Variables and
+Secrets → type Secret). Il n'apparaît jamais dans le code.
 
 ## 7. Maintien et sauvegardes (GitHub)
 
