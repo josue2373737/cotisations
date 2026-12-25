@@ -26,19 +26,20 @@ Dans **SQL Editor**, colle tout `setup-complet.sql` et exécute-le une seule foi
 
 ## 3. Créer ton compte administrateur
 
-L'administrateur se connecte avec le même écran que les membres. Son identifiant devient une adresse
-interne : `identifiant@membres.coti.app`.
+L'administrateur se connecte avec le même écran que les membres, en tapant son **adresse e-mail complète**
+à la place de l'identifiant. (Les membres, eux, tapent un identifiant, qui devient l'adresse interne
+`identifiant@membres.coti.app`.)
 
-1. **Authentication → Users → Add user → Create new user** : e-mail `admin@membres.coti.app`, un mot de passe solide,
+1. **Authentication → Users → Add user → Create new user** : ton adresse e-mail, un mot de passe solide,
    coche « Auto Confirm User ».
 2. Dans SQL Editor :
 
    ```sql
    insert into public.admins (user_id)
-   select id from auth.users where email = 'admin@membres.coti.app';
+   select id from auth.users where email = 'ton-adresse@exemple.com';
    ```
 
-Tu te connecteras ensuite avec l'identifiant `admin`. L'administrateur crée les fiches et les accès, mais ne voit
+Tu te connecteras ensuite avec cette adresse e-mail. L'administrateur crée les fiches et les accès, mais ne voit
 aucun chiffre financier.
 
 ## 4. Vérifier

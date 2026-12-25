@@ -25,6 +25,27 @@ export const identifiantSchema = z
     "Identifiant : 3 à 30 lettres sans accent, chiffres, point ou tiret.",
   );
 
+const emailSchema = z.string().trim().toLowerCase().email("Adresse e-mail invalide.");
+
+/**
+ * Ce que la personne tape à la connexion : un identifiant de membre (« aminou »)
+ * ou, pour l'administrateur, son adresse e-mail complète.
+ */
+export function emailDeConnexion(
+  saisie: string,
+): { ok: true; email: string } | { ok: false; message: string } {
+  if (saisie.includes("@")) {
+    const e = emailSchema.safeParse(saisie);
+    return e.success
+      ? { ok: true, email: e.data }
+      : { ok: false, message: "Adresse e-mail invalide." };
+  }
+  const id = identifiantSchema.safeParse(saisie);
+  return id.success
+    ? { ok: true, email: emailDuCompte(id.data) }
+    : { ok: false, message: id.error.issues[0]?.message ?? "Identifiant invalide." };
+}
+
 export const motDePasseSchema = z
   .string()
   .min(8, "Le mot de passe doit faire au moins 8 caractères.")

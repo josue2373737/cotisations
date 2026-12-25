@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  emailDeConnexion,
   emailDuCompte,
   identifiantSchema,
   initiales,
@@ -92,5 +93,18 @@ describe("textes", () => {
     expect(messageServeur("permission denied for table operations")).toBe(
       "Vous n'avez pas le droit de faire cette opération.",
     );
+  });
+});
+
+describe("emailDeConnexion", () => {
+  it("transforme un identifiant en adresse technique", () => {
+    expect(emailDeConnexion(" Aminou ")).toEqual({ ok: true, email: "aminou@membres.coti.app" });
+  });
+  it("accepte l'adresse e-mail complète de l'administrateur", () => {
+    expect(emailDeConnexion("Peha@Gmail.com ")).toEqual({ ok: true, email: "peha@gmail.com" });
+  });
+  it("refuse une adresse ou un identifiant mal formés", () => {
+    expect(emailDeConnexion("peha@").ok).toBe(false);
+    expect(emailDeConnexion("a").ok).toBe(false);
   });
 });

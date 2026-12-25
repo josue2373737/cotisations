@@ -11,8 +11,7 @@ import type { Session } from "@supabase/supabase-js";
 import { KeyRound, LogIn, ShieldCheck, LoaderCircle, LogOut } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  emailDuCompte,
-  identifiantSchema,
+  emailDeConnexion,
   messageConnexion,
   motDePasseSchema,
   type Droits,
@@ -128,11 +127,11 @@ export function EcranConnexion() {
   async function envoyer(e: FormEvent) {
     e.preventDefault();
     setErreur(null);
-    const id = identifiantSchema.safeParse(identifiant);
-    if (!id.success) return setErreur(id.error.issues[0]?.message ?? "Identifiant invalide.");
+    const cible = emailDeConnexion(identifiant);
+    if (!cible.ok) return setErreur(cible.message);
     setEnvoi(true);
     const { error } = await supabase.auth.signInWithPassword({
-      email: emailDuCompte(id.data),
+      email: cible.email,
       password: mdp,
     });
     setEnvoi(false);
@@ -154,7 +153,7 @@ export function EcranConnexion() {
             required
             value={identifiant}
             onChange={(e) => setIdentifiant(e.target.value)}
-            placeholder="ex. aminou"
+            placeholder="ex. aminou (ou e-mail pour l'administrateur)"
           />
         </label>
         <label>
