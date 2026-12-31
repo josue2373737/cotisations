@@ -1,6 +1,6 @@
 # Base de données de coti — installation
 
-Ces scripts installent la base de l'application dans **ton propre projet Supabase** (pas Lovable Cloud).
+Ces scripts installent la base de l'application dans **ton propre projet Supabase**.
 On les exécute à la main dans l'éditeur SQL de Supabase, comme pour Mahol.
 
 | Fichier | Contenu |
@@ -11,8 +11,15 @@ On les exécute à la main dans l'éditeur SQL de Supabase, comme pour Mahol.
 | `0004-vues.sql` | Les calculs : caisse, soldes des membres, retards, chiffres par mois |
 | `0005-stockage.sql` | Les espaces de fichiers (pièces jointes, souvenirs) |
 | `0006-search-path.sql` | Correctif de sécurité (chemin de recherche des fonctions) |
-| `setup-complet.sql` | Les six fichiers réunis, pour tout installer en une fois |
-| `tests/tests-droits-et-calculs.sql` | 81 vérifications des droits et des calculs, qui ne laissent rien dans la base |
+| `0007-corrections.sql` | Pas de double cotisation, montant figé par séance, vraie date des paiements, rappels de réunion |
+| `setup-complet.sql` | Tous les fichiers réunis, pour tout installer en une fois (généré par `assembler.sh`) |
+| `tests/tests-droits-et-calculs.sql` | 99 vérifications des droits et des calculs, qui ne laissent rien dans la base |
+
+## Mettre à jour une base déjà installée
+
+Exécute dans **SQL Editor**, dans l'ordre, seulement les fichiers que tu n'as pas encore passés. Si ta base s'arrête à
+`0006`, colle `0007-corrections.sql` et exécute-le **avant** de mettre en ligne la nouvelle version du site.
+N'exécute jamais `setup-complet.sql` sur une base déjà installée.
 
 ## 1. Créer le projet Supabase
 
@@ -45,22 +52,13 @@ aucun chiffre financier.
 ## 4. Vérifier
 
 Colle `tests/tests-droits-et-calculs.sql` dans SQL Editor et exécute-le. Le script se termine volontairement par
-une « erreur » **RAPPORT** qui annule tout ce qu'il a créé. La première ligne doit dire `0 ECHEC sur 81 tests`.
+une « erreur » **RAPPORT** qui annule tout ce qu'il a créé. La première ligne doit dire `0 ECHEC sur 99 tests`.
 
 ## 5. Régler les paramètres de l'association
 
-En attendant l'écran des paramètres, depuis SQL Editor (montants en FCFA) :
-
-```sql
-update public.parametres set
-  nom_association   = 'Nom de l''association',
-  cotisation_seance = 10000,      -- cotisation par séance
-  mode_interet      = 'unique',   -- 'unique' (% du montant), 'mensuel' (% par mois) ou 'aucun'
-  taux_interet_pct  = 10,
-  duree_max_mois    = 12,
-  plafond_pret      = 200000,     -- 0 = pas de plafond
-  bareme_amendes    = '[{"motif":"Retard","montant":1000},{"motif":"Absence","montant":2000}]';
-```
+Le président se connecte et ouvre **Paramètres** : nom de l'association, cotisation par séance, intérêts, durée et plafond
+des prêts, barème des amendes. Le commissaire enregistre ensuite l'argent déjà en caisse : **Finances → Autre entrée
+d'argent**, type « Autre recette », commentaire « Solde de départ ».
 
 ## 6. Brancher le site
 
@@ -73,13 +71,51 @@ Secrets → type Secret). Il n'apparaît jamais dans le code.
 
 Deux tâches tournent toutes seules depuis GitHub (dossier `.github/workflows`) :
 
-- **Maintien Supabase**, chaque jour à 6 h : empêche la mise en pause de l'offre gratuite.
-  Secrets : `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`.
-- **Sauvegarde Supabase**, chaque nuit à 2 h : export complet chiffré, gardé 30 jours.
-  Secrets : `SUPABASE_DB_URL` (chaîne « Session pooler » de Supabase → Connect) et `SAUVEGARDE_PHRASE`.
+- **Maintien Supabase**, chaque jour à 6 h : empêche la mise en pause de l'offre gratuite et envoie les rappels de
+  réunion la veille. Rien à régler.
+- **Sauvegarde Supabase**, chaque nuit à 2 h : comptes de connexion et données, chiffrés, gardés 30 jours. Le dimanche,
+  photos et pièces jointes, gardées 14 jours.
 
-Après avoir ajouté les secrets, lance chaque tâche une fois à la main (onglet **Actions → Run workflow**) pour vérifier.
-GitHub suspend les tâches planifiées d'un dépôt resté 60 jours sans commit : pense à faire un petit commit de temps en temps.
+Pour activer la sauvegarde :
+
+1. Rends le dépôt **privé** : GitHub → **Settings → General → Danger Zone → Change visibility**. Sur un dépôt public,
+   n'importe qui pourrait télécharger la sauvegarde ; la tâche refuse donc de tourner.
+2. **Settings → Secrets and variables → Actions → New repository secret** :
+
+   | Secret | Valeur |
+   | --- | --- |
+   | `SUPABASE_DB_URL` | Supabase → **Connect** → « Session pooler », avec le mot de passe de la base |
+   | `SAUVEGARDE_PHRASE` | Une longue phrase secrète. Note-la aussi ailleurs : sans elle, la sauvegarde est illisible |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Facultatif, pour sauvegarder aussi les photos et pièces jointes |
+
+3. Onglet **Actions → Sauvegarde Supabase → Run workflow**, et vérifie que la tâche passe au vert.
+
+GitHub suspend les tâches planifiées d'un dépôt resté 60 jours sans activité : il prévient par e-mail, et un bouton
+les relance.
+
+## 8. Restaurer
+
+Une sauvegarde se remet dans un projet Supabase **neuf** (étape 1 seulement, sans installer la base). Il faut Docker, gpg
+et Bun.
+
+1. GitHub → **Actions → Sauvegarde Supabase** : ouvre la bonne nuit et télécharge `coti-AAAA-MM-JJ`, puis dézippe.
+2. Remets la base (les membres gardent leurs identifiants et leurs mots de passe) :
+
+   ```sh
+   export SUPABASE_DB_URL='postgresql://…'   # Session pooler du NOUVEAU projet
+   scripts/restaurer-base.sh coti-AAAA-MM-JJ.sql.gz.gpg
+   ```
+
+3. Remets les photos et pièces jointes :
+
+   ```sh
+   mkdir fichiers && gpg -d fichiers-AAAA-MM-JJ.tar.gpg | tar -x -C fichiers
+   export SUPABASE_URL='https://….supabase.co' SUPABASE_SERVICE_ROLE_KEY='…'
+   bun scripts/fichiers.mjs restaurer fichiers
+   ```
+
+4. Mets l'adresse et la clé publique du nouveau projet dans `.env.production`, `wrangler.jsonc` et
+   `.github/workflows/maintien-supabase.yml`, et la nouvelle clé secrète dans Cloudflare.
 
 ## Règles importantes
 
@@ -88,4 +124,5 @@ GitHub suspend les tâches planifiées d'un dépôt resté 60 jours sans commit 
 - Une sortie d'argent ne s'annule pas : l'argent rendu s'enregistre comme une entrée.
 - Personne ne décide sur sa propre demande, et la personne qui valide au titre du commissaire ne peut pas accorder au titre
   du trésorier.
-- Pour modifier la base plus tard, ajoute un nouveau fichier `0006-…sql` au lieu de changer les anciens.
+- Pour modifier la base plus tard, ajoute un nouveau fichier `0008-…sql` au lieu de changer les anciens, puis lance
+  `sql/assembler.sh`.

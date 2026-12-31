@@ -1,5 +1,5 @@
 -- coti · Tests des droits et des calculs, sans rien laisser dans la base.
--- À exécuter APRÈS 0001 à 0005, dans l'éditeur SQL de Supabase (ou en local).
+-- À exécuter APRÈS tous les fichiers numérotés, dans l'éditeur SQL de Supabase (ou en local).
 -- Le script crée des comptes de test, joue chaque rôle, puis finit volontairement par une
 -- « erreur » RAPPORT : c'est elle qui annule tout ce qui a été créé.
 -- Chaque ligne doit commencer par OK. Une ligne ECHEC signale un problème.
@@ -26,12 +26,22 @@ declare
   m_pre uuid; m_sec uuid; m_cen uuid; m_com uuid; m_tre uuid; m_con uuid; m_ami uuid; m_awa uuid;
   v_seance uuid; v_pret uuid; v_aide uuid; v_secours uuid; v_amende uuid; v_tour uuid; v_bilan uuid;
   v_op bigint; v_op2 bigint; c0 bigint; v_rapport uuid; n bigint; j jsonb; t text;
-  r text := E'\n';
+  r text := E'\n'; v_cycle int; v_ancien date; p0 int; p1 int;
   -- Préfixe unique : ne gêne pas les vrais membres déjà présents.
   px text := 'zt' || substr(md5(random()::text), 1, 6);
 begin
   -- ============================================================ Préparation (super-utilisateur)
   perform pg_temp.personne();
+  if exists (select 1 from public.bilans where statut = 'valide' and mois = date_trunc('month', current_date)) then
+    raise exception 'Le bilan du mois en cours est déjà validé : relancez ce test le mois prochain.';
+  end if;
+  -- Un cycle de tontine et un mois que l'association n'a pas encore utilisés.
+  select coalesce(max(cycle), 0) + 1 into v_cycle from public.tours;
+  select (least(min(mois), date_trunc('month', current_date)::date) - interval '3 months')::date into v_ancien from public.bilans;
+  -- Les vraies réunions du mois fausseraient les dettes des membres de test (annulé à la fin, comme le reste).
+  update public.seances set statut = 'annulee' where statut = 'tenue' and date_seance >= current_date - 30;
+  p0 := (public.chiffres_du_mois(current_date) ->> 'prets_en_cours')::int;
+  p1 := (public.chiffres_du_mois(v_ancien) ->> 'prets_en_cours')::int;
   insert into auth.users (id, email) values
     (u_adm, px||'adm@test.coti'), (u_pre, px||'pre@test.coti'), (u_sec, px||'sec@test.coti'),
     (u_cen, px||'cen@test.coti'), (u_com, px||'com@test.coti'), (u_tre, px||'tre@test.coti'),
@@ -262,8 +272,8 @@ begin
 
   -- ============================================================ Tour de tontine
   perform pg_temp.qui(u_com);
-  perform public.definir_ordre_tour(1, array[m_ami, m_awa]);
-  select id into v_tour from public.tours where cycle = 1 and ordre = 1;
+  perform public.definir_ordre_tour(v_cycle, array[m_ami, m_awa]);
+  select id into v_tour from public.tours where cycle = v_cycle and ordre = 1;
   perform pg_temp.qui(u_ami);
   begin perform public.verser_cagnotte(v_tour, v_seance, 20000); r := r || 'ECHEC 62 un membre se verse la cagnotte' || E'\n';
   exception when others then r := r || 'OK 62 un membre ne verse pas la cagnotte' || E'\n'; end;
@@ -273,7 +283,7 @@ begin
   select cagnottes_recues into n from public.v_soldes_membres;
   r := r || case when n = 20000 then 'OK ' else 'ECHEC ' end || '63 Aminou a reçu la cagnotte de 20 000' || E'\n';
   perform pg_temp.qui(u_com);
-  begin perform public.definir_ordre_tour(1, array[m_awa, m_ami]); r := r || 'ECHEC 64 ordre changé en cours de cycle' || E'\n';
+  begin perform public.definir_ordre_tour(v_cycle, array[m_awa, m_ami]); r := r || 'ECHEC 64 ordre changé en cours de cycle' || E'\n';
   exception when others then r := r || 'OK 64 l''ordre ne change plus une fois le cycle commencé' || E'\n'; end;
 
   -- ============================================================ Caisse finale : 60 000 − 30 000 − 5 000 + 20 000 + 13 000 − 13 000 + 1 000 − 20 000
@@ -339,7 +349,76 @@ begin
   exception when others then r := r || 'ECHEC 80 ping : ' || sqlerrm || E'\n'; end;
   begin select count(*) into n from public.membres; r := r || 'ECHEC 81 un visiteur non connecté lit les membres' || E'\n';
   exception when others then r := r || 'OK 81 un visiteur non connecté ne lit rien' || E'\n'; end;
+
+  -- ============================================================ Corrections 0007
+  perform pg_temp.qui(u_com);
+  begin perform public.saisir_cotisations_seance(v_seance, array[m_ami, m_awa]); r := r || 'ECHEC 82 cotisation comptée deux fois' || E'\n';
+  exception when others then r := r || case when sqlerrm like '%Test Aminou%' and sqlerrm not like '%Test Awa%' then 'OK ' else 'ECHEC ' end
+    || '82 pas de double cotisation, le membre est nommé' || E'\n'; end;
+  begin perform public.saisir_operation(m_ami, 'cotisation', 10000, v_seance); r := r || 'ECHEC 83 double cotisation à l''unité' || E'\n';
+  exception when others then r := r || 'OK 83 pas de double cotisation à l''unité' || E'\n'; end;
+  begin v_op := public.saisir_operation(m_ami, 'cotisation', 10000); r := r || 'OK 84 une avance sans séance est acceptée' || E'\n';
+  exception when others then r := r || 'ECHEC 84 avance refusée : ' || sqlerrm || E'\n'; end;
+  select id into v_op from public.operations where membre_id = m_ami and seance_id = v_seance and type = 'cotisation';
+  perform public.annuler_operation(v_op, 'Erreur de membre');
+  begin perform public.saisir_cotisations_seance(v_seance, array[m_ami]);
+    r := r || 'OK 85 après annulation, la cotisation peut être ressaisie' || E'\n';
+  exception when others then r := r || 'ECHEC 85 ressaisie refusée : ' || sqlerrm || E'\n'; end;
+  perform public.saisir_operation(m_awa, 'cotisation', 4000, v_seance);
+  begin perform public.saisir_operation(m_awa, 'cotisation', 6000, v_seance); r := r || 'OK 86 une cotisation peut se payer en deux fois' || E'\n';
+  exception when others then r := r || 'ECHEC 86 paiement en deux fois refusé : ' || sqlerrm || E'\n'; end;
+  perform pg_temp.qui(u_awa);
+  select cotisation_attendue into n from public.v_soldes_membres;
+  r := r || case when n = 10000 then 'OK ' else 'ECHEC (' || n || ') ' end
+         || '87 passer la cotisation à 15 000 ne change pas la séance déjà tenue' || E'\n';
+
+  perform pg_temp.qui(u_com);
+  v_op := public.saisir_operation(m_awa, 'cotisation', 2000, null, 'Reprise', null, v_ancien);
+  select case when cree_le::date = v_ancien then 1 else 0 end into n from public.operations where id = v_op;
+  r := r || case when n = 1 then 'OK ' else 'ECHEC ' end || '88 une entrée peut porter sa vraie date' || E'\n';
+  begin perform public.saisir_operation(m_awa, 'cotisation', 2000, null, null, null, current_date + 1); r := r || 'ECHEC 89 date future acceptée' || E'\n';
+  exception when others then r := r || 'OK 89 une date future est refusée' || E'\n'; end;
+  v_bilan := public.preparer_bilan(v_ancien);
+  perform public.valider_bilan(v_bilan);
+  begin perform public.saisir_operation(m_awa, 'cotisation', 2000, null, null, null, v_ancien);
+    r := r || 'ECHEC 90 entrée ajoutée dans un mois validé' || E'\n';
+  exception when others then r := r || 'OK 90 rien ne s''ajoute à un mois dont le bilan est validé' || E'\n'; end;
+
+  perform pg_temp.qui(u_adm);
+  begin perform public.admin_enregistrer_membre(m_ami, px||'.autre', 'Test Aminou'); r := r || 'ECHEC 91 identifiant changé sans le compte' || E'\n';
+  exception when others then r := r || 'OK 91 l''identifiant ne change pas sans le compte de connexion' || E'\n'; end;
+  begin perform public.admin_enregistrer_membre(m_ami, px||'.ami', 'Test Aminou Bello'); r := r || 'OK 92 le nom se corrige normalement' || E'\n';
+  exception when others then r := r || 'ECHEC 92 correction du nom : ' || sqlerrm || E'\n'; end;
+
+  perform pg_temp.qui(u_sec);
+  insert into public.seances (date_seance, heure, lieu) values (current_date + 1, '15:00', 'Chez Aminou') returning id into v_seance;
+  insert into public.seances (date_seance, lieu, statut) values (current_date - 60, 'Ancienne', 'tenue') returning id into v_rapport;
   perform pg_temp.personne();
+  perform public.ping(); perform public.ping();
+  perform pg_temp.qui(u_awa);
+  select count(*) into n from public.notifications where evenement = 'rappel_seance' and cible_id = v_seance::text;
+  r := r || case when n = 1 then 'OK ' else 'ECHEC (' || n || ') ' end || '93 un seul rappel la veille de la séance' || E'\n';
+  select count(*) into n from public.notifications where cible_id = v_rapport::text;
+  r := r || case when n = 0 then 'OK ' else 'ECHEC ' end || '94 une séance passée ne prévient personne' || E'\n';
+  perform pg_temp.qui(u_sec);
+  update public.seances set statut = 'annulee' where id = v_seance;
+  perform pg_temp.qui(u_awa);
+  select count(*) into n from public.notifications where evenement = 'seance_annulee' and cible_id = v_seance::text;
+  r := r || case when n = 1 then 'OK ' else 'ECHEC ' end || '95 les membres sont prévenus d''une annulation' || E'\n';
+  begin perform public.envoyer_rappels(); r := r || 'ECHEC 96 un membre envoie des rappels' || E'\n';
+  exception when others then r := r || 'OK 96 les nouvelles fonctions internes sont fermées' || E'\n'; end;
+  perform set_config('role', 'none', true); perform set_config('role', 'anon', true);
+  begin perform public.saisir_operation(m_awa, 'cotisation', 1); r := r || 'ECHEC 97 un visiteur saisit une opération' || E'\n';
+  exception when insufficient_privilege then r := r || 'OK 97 un visiteur ne peut appeler aucune saisie' || E'\n';
+    when others then r := r || 'ECHEC 97 fonction ouverte au visiteur : ' || sqlerrm || E'\n'; end;
+  perform pg_temp.personne();
+
+  select count(*) into n from public.demandes
+   where type = 'pret' and statut = 'accordee' and depose_par in (m_pre, m_sec, m_cen, m_com, m_tre, m_con, m_ami, m_awa);
+  r := r || case when n > 0 and (public.chiffres_du_mois(current_date) ->> 'prets_en_cours')::int = p0 + n then 'OK '
+    else 'ECHEC ' end || '98 le bilan du mois compte les prêts en cours' || E'\n';
+  r := r || case when (public.chiffres_du_mois(v_ancien) ->> 'prets_en_cours')::int = p1 then 'OK '
+    else 'ECHEC ' end || '99 le bilan d''un mois passé ignore les prêts accordés depuis' || E'\n';
 
   raise exception 'RAPPORT (tout est annulé) — % ECHEC sur % tests%',
     (length(r) - length(replace(r, 'ECHEC', ''))) / 5,
