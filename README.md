@@ -53,12 +53,18 @@ GitHub refait ces vérifications tout seul, avec en plus les tests de la base (`
 
 Le site est un Worker Cloudflare nommé `coti`.
 
-**Automatique, à chaque changement sur `main` (conseillé)**
+**Automatique, à chaque changement sur `main`**
 
-1. Cloudflare → **Workers & Pages → Create → Import a repository**, puis choisis ce dépôt.
-2. Nom du projet : `coti`. Commande de build : `bun run build`. Commande de déploiement : `bunx wrangler deploy`.
-3. Une fois le Worker créé : **Settings → Variables and Secrets**, ajoute `SUPABASE_SERVICE_ROLE_KEY` de type
-   **Secret** (Supabase → Project Settings → API Keys). C'est le seul secret du site.
+GitHub vérifie le code, puis la base, puis publie le site. Il suffit de deux secrets, à créer une seule fois dans GitHub →
+**Settings → Secrets and variables → Actions → New repository secret** :
+
+| Secret | Où le trouver |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare → **My Profile → API Tokens → Create Token**, modèle « Edit Cloudflare Workers » |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → **Project Settings → API Keys**, clé secrète |
+
+Puis **Actions → Vérifications → Run workflow**. L'adresse du site s'affiche à la fin de la tâche. Le site n'est pas publié
+si la base n'a pas encore le fichier `sql/` dont il a besoin.
 
 **À la main, depuis ton ordinateur**
 
