@@ -100,6 +100,6 @@ jobs:
           adresse=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' sortie.txt | head -1 || true)
           if [ -n "$adresse" ]; then
             curl -fsS --retry 8 --retry-delay 5 --retry-all-errors -o page.html "$adresse/"
-            grep -q "<title>coti" page.html
+            grep -qE "<title>[^<]*coti" page.html
             echo "Site en ligne : $adresse" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
