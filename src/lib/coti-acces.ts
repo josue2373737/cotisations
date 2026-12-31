@@ -100,6 +100,61 @@ export function rolesDisponibles(droits: Droits | null | undefined): string[] {
   return vues;
 }
 
+export type Pouvoir =
+  | "finances" // lire toutes les opérations et la caisse
+  | "saisir" // enregistrer les entrées d'argent, les annuler
+  | "examiner" // avis du commissaire (demandes, amendes)
+  | "accorder" // accord du trésorier, remise de la cagnotte
+  | "signaler" // signaler une amende
+  | "amendes" // voir les amendes de tous
+  | "bureau" // lire les bilans et rapports du bureau, proposer une dépense
+  | "secretariat" // séances, rapports, annonces, souvenirs
+  | "presences"
+  | "presider"; // paramètres, traçabilité, délégations
+
+/**
+ * Ce que chaque vue permet dans l'interface. La base applique les mêmes règles de son côté (sql/0002) :
+ * ce tableau sert seulement à n'afficher que des boutons qui marchent.
+ */
+const POUVOIRS: Record<string, Pouvoir[]> = {
+  Président: [
+    "finances",
+    "saisir",
+    "examiner",
+    "accorder",
+    "signaler",
+    "amendes",
+    "bureau",
+    "secretariat",
+    "presences",
+    "presider",
+  ],
+  "Commissaire aux comptes": ["finances", "saisir", "examiner", "amendes", "bureau"],
+  Trésorier: ["finances", "accorder", "amendes", "bureau"],
+  Secrétaire: ["bureau", "secretariat", "presences"],
+  Censeur: ["bureau", "signaler", "amendes", "presences"],
+  Conseiller: ["finances", "amendes"],
+};
+export const peut = (vue: string, pouvoir: Pouvoir) => POUVOIRS[vue]?.includes(pouvoir) ?? false;
+
+/** Les rubriques (« slug » de coti-navigation) ouvertes à une vue. */
+export function rubriqueOuverte(vue: string, slug: string): boolean {
+  if (vue === "Administrateur") return ["", "membres", "guide"].includes(slug);
+  switch (slug) {
+    case "finances":
+    case "statistiques":
+      return peut(vue, "finances");
+    case "bilans":
+      return peut(vue, "bureau");
+    case "tracabilite":
+      return peut(vue, "presider");
+    case "parametres":
+      return vue !== "Membre";
+    default:
+      return true;
+  }
+}
+
 export function initiales(nom: string): string {
   const mots = nom.trim().split(/\s+/).filter(Boolean);
   const a = mots[0]?.[0] ?? "";
@@ -130,5 +185,11 @@ export function messageServeur(brut: string | undefined): string {
   if (!brut) return "L'opération a échoué.";
   if (/permission denied|row-level security/i.test(brut))
     return "Vous n'avez pas le droit de faire cette opération.";
-  return brut;
+  if (/failed to fetch|networkerror|load failed/i.test(brut))
+    return "Connexion internet impossible. Vérifiez le réseau et réessayez.";
+  return montantsLisibles(brut);
 }
+
+/** « 105000 FCFA » → « 105 000 FCFA » dans les textes écrits par la base. */
+export const montantsLisibles = (texte: string) =>
+  texte.replace(/\d{4,}(?= FCFA)/g, (n) => Number(n).toLocaleString("fr-FR"));

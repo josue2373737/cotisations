@@ -17,23 +17,23 @@ import {
   type Droits,
 } from "@/lib/coti-acces";
 
-/** Supabase est-il configuré ? Sans lui, l'application reste en mode démonstration. */
-export function supabaseConfigure(): boolean {
+/** Supabase est-il configuré ? Sans lui, l'application ne peut rien afficher. */
+function supabaseConfigure(): boolean {
   const env = import.meta.env as Record<string, string | undefined>;
   return Boolean(env["VITE_SUPABASE_URL"] && env["VITE_SUPABASE_PUBLISHABLE_KEY"]);
 }
 
-type EtatSession =
-  | { mode: "demo" }
-  | {
-      mode: "reel";
-      etat: "chargement" | "deconnecte" | "connecte";
-      session: Session | null;
-      droits: Droits | null;
-      erreur: string | null;
-    };
+type EtatSession = {
+  etat: "non_configure" | "chargement" | "deconnecte" | "connecte";
+  droits: Droits | null;
+  erreur: string | null;
+};
 
-const SessionContext = createContext<EtatSession>({ mode: "demo" });
+const SessionContext = createContext<EtatSession>({
+  etat: "non_configure",
+  droits: null,
+  erreur: null,
+});
 export const useSession = () => useContext(SessionContext);
 
 export async function seDeconnecter() {
@@ -41,15 +41,20 @@ export async function seDeconnecter() {
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const reel = supabaseConfigure();
+  const configure = supabaseConfigure();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const client = useQueryClient();
 
   useEffect(() => {
-    if (!reel) return;
+    if (!configure) return;
     let actif = true;
+    let personne: string | null = null;
     void supabase.auth.getSession().then(({ data }) => actif && setSession(data.session));
     const { data } = supabase.auth.onAuthStateChange((_evt, s) => {
+      // Téléphone partagé : rien de la personne précédente ne reste en mémoire.
+      const suivante = s?.user.id ?? null;
+      if (personne && personne !== suivante) client.clear();
+      personne = suivante;
       setSession(s);
       void client.invalidateQueries({ queryKey: ["mes_droits"] });
     });
@@ -57,11 +62,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       actif = false;
       data.subscription.unsubscribe();
     };
-  }, [reel, client]);
+  }, [configure, client]);
 
   const droits = useQuery({
     queryKey: ["mes_droits", session?.user.id ?? null],
-    enabled: reel && !!session,
+    enabled: configure && !!session,
     staleTime: 60_000,
     queryFn: async () => {
       const { data, error } = await supabase.rpc("mes_droits");
@@ -70,22 +75,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
   });
 
-  const valeur: EtatSession = !reel
-    ? { mode: "demo" }
-    : {
-        mode: "reel",
-        etat:
-          session === undefined || (session && droits.isPending)
-            ? "chargement"
-            : session
-              ? "connecte"
-              : "deconnecte",
-        session: session ?? null,
-        droits: droits.data ?? null,
-        erreur: droits.error
-          ? "Vos droits n'ont pas pu être chargés. Vérifiez la connexion."
-          : null,
-      };
+  const valeur: EtatSession = {
+    etat: !configure
+      ? "non_configure"
+      : session === undefined || (session && droits.isPending)
+        ? "chargement"
+        : session
+          ? "connecte"
+          : "deconnecte",
+    droits: droits.data ?? null,
+    erreur: droits.error ? "Vos droits n'ont pas pu être chargés. Vérifiez la connexion." : null,
+  };
   return <SessionContext.Provider value={valeur}>{children}</SessionContext.Provider>;
 }
 
@@ -183,35 +183,75 @@ export function EcranConnexion() {
   );
 }
 
-export function EcranNouveauMotDePasse({ nom }: { nom: string }) {
+export function FormulaireMotDePasse({ onFini }: { onFini?: () => void }) {
   const [mdp, setMdp] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const client = useQueryClient();
 
+  async function changer() {
+    const ok = motDePasseSchema.safeParse(mdp);
+    if (!ok.success) return ok.error.issues[0]?.message ?? "Mot de passe invalide.";
+    if (mdp !== confirmation) return "Les deux mots de passe ne sont pas identiques.";
+    const { error } = await supabase.auth.updateUser({ password: mdp });
+    if (error)
+      return /same|different/i.test(error.message)
+        ? "Choisissez un mot de passe différent de l'actuel."
+        : "Le mot de passe n'a pas pu être changé.";
+    const { error: e2 } = await supabase.rpc("mot_de_passe_change");
+    if (e2) return "Mot de passe changé, mais l'enregistrement a échoué. Reconnectez-vous.";
+    return null;
+  }
+
   async function envoyer(e: FormEvent) {
     e.preventDefault();
     setErreur(null);
-    const ok = motDePasseSchema.safeParse(mdp);
-    if (!ok.success) return setErreur(ok.error.issues[0]?.message ?? "Mot de passe invalide.");
-    if (mdp !== confirmation) return setErreur("Les deux mots de passe ne sont pas identiques.");
     setEnvoi(true);
-    const { error } = await supabase.auth.updateUser({ password: mdp });
-    if (!error) {
-      const { error: e2 } = await supabase.rpc("mot_de_passe_change");
-      if (e2) setErreur("Mot de passe changé, mais l'enregistrement a échoué. Reconnectez-vous.");
-      await client.invalidateQueries({ queryKey: ["mes_droits"] });
-    } else {
-      setErreur(
-        /same|different/i.test(error.message)
-          ? "Choisissez un mot de passe différent du mot de passe provisoire."
-          : "Le mot de passe n'a pas pu être changé.",
-      );
-    }
+    const probleme = await changer();
     setEnvoi(false);
+    if (probleme) return setErreur(probleme);
+    await client.invalidateQueries({ queryKey: ["mes_droits"] });
+    onFini?.();
   }
 
+  return (
+    <form className="demo-form" onSubmit={envoyer}>
+      <label>
+        Nouveau mot de passe
+        <input
+          type="password"
+          autoComplete="new-password"
+          required
+          value={mdp}
+          onChange={(e) => setMdp(e.target.value)}
+        />
+        <span className="field-help">8 caractères au moins.</span>
+      </label>
+      <label>
+        Confirmez-le
+        <input
+          type="password"
+          autoComplete="new-password"
+          required
+          value={confirmation}
+          onChange={(e) => setConfirmation(e.target.value)}
+        />
+      </label>
+      {erreur && (
+        <p className="auth-error" role="alert">
+          {erreur}
+        </p>
+      )}
+      <button className="btn primary" type="submit" disabled={envoi}>
+        {envoi ? <LoaderCircle size={16} className="spin" /> : <KeyRound size={16} />}
+        Enregistrer mon mot de passe
+      </button>
+    </form>
+  );
+}
+
+export function EcranNouveauMotDePasse({ nom }: { nom: string }) {
   return (
     <Cadre>
       <h1 className="auth-title">Bonjour {nom.split(" ")[0]}</h1>
@@ -219,42 +259,25 @@ export function EcranNouveauMotDePasse({ nom }: { nom: string }) {
         Pour protéger votre compte, choisissez votre propre mot de passe. Vous l'utiliserez à chaque
         connexion.
       </p>
-      <form className="demo-form" onSubmit={envoyer}>
-        <label>
-          Nouveau mot de passe
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            value={mdp}
-            onChange={(e) => setMdp(e.target.value)}
-          />
-        </label>
-        <label>
-          Confirmez-le
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            value={confirmation}
-            onChange={(e) => setConfirmation(e.target.value)}
-          />
-        </label>
-        {erreur && (
-          <p className="auth-error" role="alert">
-            {erreur}
-          </p>
-        )}
-        <button className="btn primary" type="submit" disabled={envoi}>
-          {envoi ? <LoaderCircle size={16} className="spin" /> : <KeyRound size={16} />}Enregistrer
-          mon mot de passe
-        </button>
-      </form>
+      <FormulaireMotDePasse />
+    </Cadre>
+  );
+}
+
+export function EcranNonConfigure() {
+  return (
+    <Cadre>
+      <h1 className="auth-title">Application non configurée</h1>
+      <p className="auth-lead">
+        L'adresse de la base de données manque sur ce site. La personne qui l'a installé doit
+        renseigner VITE_SUPABASE_URL et VITE_SUPABASE_PUBLISHABLE_KEY, puis le publier de nouveau.
+      </p>
     </Cadre>
   );
 }
 
 export function EcranSansAcces({ message }: { message?: string | null }) {
+  const client = useQueryClient();
   return (
     <Cadre>
       <h1 className="auth-title">Accès indisponible</h1>
@@ -262,10 +285,18 @@ export function EcranSansAcces({ message }: { message?: string | null }) {
         {message ??
           "Ce compte n'est rattaché à aucun membre actif de l'association. Contactez l'administrateur."}
       </p>
-      <button className="btn outline" onClick={() => void seDeconnecter()}>
-        <LogOut size={16} />
-        Se déconnecter
-      </button>
+      <div className="auth-actions">
+        <button
+          className="btn primary"
+          onClick={() => void client.invalidateQueries({ queryKey: ["mes_droits"] })}
+        >
+          Réessayer
+        </button>
+        <button className="btn outline" onClick={() => void seDeconnecter()}>
+          <LogOut size={16} />
+          Se déconnecter
+        </button>
+      </div>
     </Cadre>
   );
 }

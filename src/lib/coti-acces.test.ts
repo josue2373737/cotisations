@@ -6,9 +6,12 @@ import {
   initiales,
   messageConnexion,
   messageServeur,
+  montantsLisibles,
   motDePasseProvisoire,
   motDePasseSchema,
+  peut,
   rolesDisponibles,
+  rubriqueOuverte,
   type Droits,
 } from "./coti-acces";
 
@@ -106,5 +109,38 @@ describe("emailDeConnexion", () => {
   it("refuse une adresse ou un identifiant mal formés", () => {
     expect(emailDeConnexion("peha@").ok).toBe(false);
     expect(emailDeConnexion("a").ok).toBe(false);
+  });
+});
+
+describe("ce que chaque vue ouvre", () => {
+  it("réserve les finances aux rôles prévus", () => {
+    const ouvertes = (slug: string) =>
+      ["Président", "Commissaire aux comptes", "Trésorier", "Secrétaire", "Censeur", "Conseiller"]
+        .concat("Membre", "Administrateur")
+        .filter((vue) => rubriqueOuverte(vue, slug));
+    expect(ouvertes("finances")).toEqual([
+      "Président",
+      "Commissaire aux comptes",
+      "Trésorier",
+      "Conseiller",
+    ]);
+    expect(ouvertes("tracabilite")).toEqual(["Président"]);
+    expect(ouvertes("membres")).toHaveLength(8);
+  });
+  it("sépare le commissaire et le trésorier", () => {
+    expect(peut("Trésorier", "saisir")).toBe(false);
+    expect(peut("Commissaire aux comptes", "accorder")).toBe(false);
+    expect(peut("Membre", "bureau")).toBe(false);
+  });
+});
+
+describe("textes de la base", () => {
+  it("rend les montants lisibles sans toucher aux dates", () => {
+    expect(montantsLisibles("Prêt de 105000 FCFA le 01/01/2027").replace(/\s/g, " ")).toBe(
+      "Prêt de 105 000 FCFA le 01/01/2027",
+    );
+  });
+  it("explique une coupure de réseau", () => {
+    expect(messageServeur("TypeError: Failed to fetch")).toMatch(/Connexion internet/);
   });
 });
