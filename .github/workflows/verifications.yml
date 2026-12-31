@@ -1,14 +1,18 @@
-# Vérifie le site et la base à chaque proposition de changement, avant toute mise en ligne.
+# Vérifie le site et la base à chaque proposition de changement. Sur main, si tout est au vert, met le site en ligne.
+# Secrets GitHub pour la mise en ligne (Settings → Secrets and variables → Actions) :
+#   CLOUDFLARE_API_TOKEN        jeton Cloudflare, modèle « Edit Cloudflare Workers »
+#   SUPABASE_SERVICE_ROLE_KEY   clé secrète Supabase ; elle est copiée dans le Worker, jamais dans le code
 name: Vérifications
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch: # pour remettre en ligne à la main, par exemple après avoir changé un secret
 permissions:
   contents: read
 concurrency:
   group: verifications-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   site:
     runs-on: ubuntu-latest
@@ -53,3 +57,49 @@ jobs:
           psql -q -f sql/tests/tests-droits-et-calculs.sql > rapport.txt 2>&1 || true
           cat rapport.txt
           grep -q "— 0 ECHEC sur" rapport.txt
+  mise-en-ligne:
+    needs: [site, base]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: La vraie base est à jour
+        run: scripts/verifier-base.sh
+      - name: Le jeton Cloudflare est là
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "PUBLIER=oui" >> "$GITHUB_ENV"
+          else
+            echo "::warning title=Site non mis en ligne::Créez le secret CLOUDFLARE_API_TOKEN, puis relancez cette tâche (voir README.md)."
+          fi
+      - uses: oven-sh/setup-bun@v2
+        if: env.PUBLIER == 'oui'
+      - name: Construire le site
+        if: env.PUBLIER == 'oui'
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Publier sur Cloudflare
+        if: env.PUBLIER == 'oui'
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          options=()
+          if [ -n "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            jq -n '{SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY}' > "$RUNNER_TEMP/secrets.json"
+            options=(--secrets-file "$RUNNER_TEMP/secrets.json")
+          else
+            echo "::warning title=Création des accès impossible::Le secret SUPABASE_SERVICE_ROLE_KEY manque : l'administrateur ne pourra pas créer les accès."
+          fi
+          bunx wrangler deploy "${options[@]}" | tee sortie.txt
+          rm -f "$RUNNER_TEMP/secrets.json"
+          adresse=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' sortie.txt | head -1 || true)
+          if [ -n "$adresse" ]; then
+            curl -fsS --retry 8 --retry-delay 5 --retry-all-errors -o page.html "$adresse/"
+            grep -qE "<title>[^<]*coti" page.html
+            echo "Site en ligne : $adresse" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

@@ -63,9 +63,8 @@ d'argent**, type « Autre recette », commentaire « Solde de départ ».
 ## 6. Brancher le site
 
 En local, copie `.env.example` en `.env`. En ligne, les valeurs publiques sont déjà dans le dépôt
-(`.env.production` pour le navigateur, `wrangler.jsonc` pour le serveur) : sur Cloudflare, il n'y a
-qu'**un seul secret** à ajouter, `SUPABASE_SERVICE_ROLE_KEY` (Worker « coti » → Settings → Variables and
-Secrets → type Secret). Il n'apparaît jamais dans le code.
+(`.env.production` pour le navigateur, `wrangler.jsonc` pour le serveur). La clé secrète et la mise en ligne sont
+expliquées dans le [`README.md`](../README.md#mettre-en-ligne-sur-cloudflare) du projet.
 
 ## 7. Maintien et sauvegardes (GitHub)
 
@@ -86,7 +85,7 @@ Pour activer la sauvegarde :
    | --- | --- |
    | `SUPABASE_DB_URL` | Supabase → **Connect** → « Session pooler », avec le mot de passe de la base |
    | `SAUVEGARDE_PHRASE` | Une longue phrase secrète. Note-la aussi ailleurs : sans elle, la sauvegarde est illisible |
-   | `SUPABASE_SERVICE_ROLE_KEY` | Facultatif, pour sauvegarder aussi les photos et pièces jointes |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Le même que pour la mise en ligne. Il sert ici à sauvegarder aussi les photos et pièces jointes |
 
 3. Onglet **Actions → Sauvegarde Supabase → Run workflow**, et vérifie que la tâche passe au vert.
 

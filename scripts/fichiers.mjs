@@ -23,7 +23,17 @@ if (!["sauvegarder", "restaurer"].includes(action) || !dossier || !url || !cle) 
   console.error("Il faut aussi SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY.");
   process.exit(1);
 }
-const { storage } = createClient(url, cle, { auth: { persistSession: false } });
+/** Les nouvelles clés « sb_secret_… » ne sont pas des jetons : Supabase les veut seulement dans « apikey ». */
+const requete = (adresse, options = {}) => {
+  const entetes = new Headers(options.headers);
+  if (cle.startsWith("sb_")) entetes.delete("Authorization");
+  entetes.set("apikey", cle);
+  return fetch(adresse, { ...options, headers: entetes });
+};
+const { storage } = createClient(url, cle, {
+  auth: { persistSession: false },
+  global: { fetch: requete },
+});
 
 /** Lève l'erreur de Supabase au lieu de continuer avec une sauvegarde incomplète. */
 const ok = ({ data, error }, quoi) => {
