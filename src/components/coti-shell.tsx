@@ -1,53 +1,305 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Link, useLocation } from '@tanstack/react-router';
-import { Bell, LogOut, ChevronDown, ChevronsUpDown, HelpCircle, Menu, Search, Sparkles, X, ArrowUpRight, CircleHelp } from 'lucide-react';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog';
-import { navigation } from './coti-data';
-import { useSession, EcranAttente, EcranConnexion, EcranNouveauMotDePasse, EcranSansAcces, seDeconnecter } from './coti-session';
-import { initiales, rolesDisponibles } from '@/lib/coti-acces';
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Link, useLocation } from "@tanstack/react-router";
+import { Bell, ChevronDown, HelpCircle, KeyRound, LogOut, Menu, Search } from "lucide-react";
+import { toast } from "sonner";
+import { Fenetre } from "./coti-commun";
+import { GROUPES, navigation } from "./coti-navigation";
+import { useVue, VueContext } from "./coti-vue";
+import {
+  EcranAttente,
+  EcranConnexion,
+  EcranNonConfigure,
+  EcranNouveauMotDePasse,
+  EcranSansAcces,
+  FormulaireMotDePasse,
+  seDeconnecter,
+  useSession,
+} from "./coti-session";
+import { initiales, rolesDisponibles, rubriqueOuverte, type Droits } from "@/lib/coti-acces";
+import { decisionPossible } from "@/lib/coti-calculs";
+import { useDemandes, useMembres, useNotifications, useParametres } from "@/lib/coti-donnees";
 
-const TOUS_LES_ROLES = ['Président', 'Membre', 'Commissaire aux comptes', 'Trésorier', 'Secrétaire', 'Censeur', 'Conseiller', 'Administrateur'];
-
-const DemoContext = createContext({ role: 'Président', setRole: (_role: string) => {}, nom: 'Josué Magloire', reel: false });
-export const useDemo = () => useContext(DemoContext);
-export function Brand() { return <div className="brand"><span className="brand-mark">c<span /></span><span>coti<span className="brand-dot">.</span></span></div>; }
 export function CotiShell({ children }: { children: ReactNode }) {
-  const session = useSession();
-  const reel = session.mode === 'reel';
-  const droits = session.mode === 'reel' ? session.droits : null;
-  const vues = reel ? rolesDisponibles(droits) : TOUS_LES_ROLES;
-  const [choix, setRole] = useState('Président');
-  const role = vues.includes(choix) ? choix : (vues[0] ?? 'Membre');
-  const nom = reel ? (droits?.membre?.nom_complet ?? 'Administrateur') : 'Josué Magloire';
-  const [mobile, setMobile] = useState(false);
-  const [help, setHelp] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
-  const [search, setSearch] = useState('');
-  const location = useLocation();
-  useEffect(() => { setHydrated(true); }, []);
-  useEffect(() => { setMobile(false); setSearch(''); }, [location.pathname]);
-  if (session.mode === 'reel') {
-    if (session.etat === 'chargement') return <EcranAttente />;
-    if (session.etat === 'deconnecte') return <EcranConnexion />;
-    if (!session.droits || session.droits.type === 'aucun') return <EcranSansAcces message={session.erreur} />;
-    if (session.droits.membre?.doit_changer_mdp) return <EcranNouveauMotDePasse nom={session.droits.membre.nom_complet} />;
-  }
-  const isMember = role === 'Membre';
-  const visibleNav = navigation.filter(item => !isMember || ['', 'demandes', 'reunions', 'annonces', 'notifications', 'guide', 'souvenirs'].includes(item.slug));
-  return <DemoContext.Provider value={{ role, setRole, nom, reel }}><div className="app-shell">
-    {mobile && <button className="sidebar-scrim" aria-label="Fermer la navigation" onClick={() => setMobile(false)} />}
-    <aside className={`sidebar ${mobile ? 'open' : ''}`}>
-      <Link to="/" aria-label="coti, accueil"><Brand /></Link>
-      <div className="association-switch"><div className="association-icon">C</div><div><strong>Association coti</strong><small>Ensemble, on avance</small></div><ChevronsUpDown size={15}/></div>
-      <div className="nav-scroll">{['principal', 'association', 'outils'].map(group => <div className="nav-group" key={group}><p>{group === 'principal' ? 'ESPACE DE GESTION' : group === 'association' ? 'VIE ASSOCIATIVE' : 'OUTILS'}</p>{visibleNav.filter(item => item.group === group).map(item => <Link key={item.slug} to={item.slug ? '/$section' : '/'} {...(item.slug ? { params: { section: item.slug } } : {})} className={`nav-item ${location.pathname === `/${item.slug}` ? 'active' : ''}`}><item.icon size={18}/><span>{isMember && !item.slug ? 'Mon espace' : item.name}</span>{item.count && <span className="nav-count">{item.count}</span>}{['statistiques', 'souvenirs'].includes(item.slug) && <Sparkles size={12} className="premium-spark"/>}</Link>)}</div>)}</div>
-      <div className="premium-card"><div><Sparkles size={16}/><strong>Votre espace Premium</strong></div><p>Tous les outils pour faire grandir votre association.</p><Link to="/$section" params={{ section: 'guide' }}>Découvrir les fonctionnalités <ArrowUpRight size={14}/></Link></div>
-      <button className="sidebar-help" onClick={() => setHelp(true)}><CircleHelp size={18}/>Besoin d’un coup de main ?</button>
+  const { etat, droits, erreur } = useSession();
+  if (etat === "non_configure") return <EcranNonConfigure />;
+  if (etat === "chargement") return <EcranAttente />;
+  if (etat === "deconnecte") return <EcranConnexion />;
+  if (!droits || droits.type === "aucun") return <EcranSansAcces message={erreur} />;
+  if (droits.membre?.doit_changer_mdp)
+    return <EcranNouveauMotDePasse nom={droits.membre.nom_complet} />;
+  return <Espace droits={droits}>{children}</Espace>;
+}
+
+function Espace({ droits, children }: { droits: Droits; children: ReactNode }) {
+  const vues = rolesDisponibles(droits);
+  const [choix, setChoix] = useState("");
+  const vue = vues.includes(choix) ? choix : (vues[0] ?? "Membre");
+  const nom = droits.membre?.nom_complet ?? "Administrateur";
+  const moi = droits.membre?.id ?? "";
+  const valeur = useMemo(() => ({ vue, nom, moi }), [vue, nom, moi]);
+  const [menu, setMenu] = useState(false);
+  const [compte, setCompte] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(() => setMenu(false), [pathname]);
+
+  return (
+    <VueContext.Provider value={valeur}>
+      <div className="app-shell">
+        {menu && (
+          <button
+            className="sidebar-scrim"
+            aria-label="Fermer la navigation"
+            onClick={() => setMenu(false)}
+          />
+        )}
+        <Navigation ouverte={menu} chemin={pathname} />
+        <div className="workspace">
+          <header className="topbar">
+            <div className="topbar-left">
+              <button
+                className="mobile-toggle icon-button"
+                aria-label="Ouvrir la navigation"
+                onClick={() => setMenu(true)}
+              >
+                <Menu size={22} />
+              </button>
+              <span>{vue === "Membre" ? "Espace membre" : vue}</span>
+            </div>
+            <div className="topbar-right">
+              <Recherche />
+              <Link
+                to="/$section"
+                params={{ section: "guide" }}
+                className="icon-button help-top"
+                aria-label="Guide"
+              >
+                <HelpCircle size={19} />
+              </Link>
+              {moi && <Cloche />}
+              <button
+                className="profile"
+                aria-label={`Mon compte : ${nom}, ${vue}`}
+                onClick={() => setCompte(true)}
+              >
+                <span className="avatar profile-avatar">{initiales(nom)}</span>
+                <span className="profile-text">
+                  <strong>{nom}</strong>
+                  <small>{vue}</small>
+                </span>
+                <ChevronDown size={14} />
+              </button>
+            </div>
+          </header>
+          <main>{children}</main>
+          <footer className="app-footer">
+            <span>coti · Ensemble, on avance.</span>
+          </footer>
+        </div>
+        {compte && (
+          <MonCompte
+            vues={vues}
+            setVue={setChoix}
+            droits={droits}
+            onClose={() => setCompte(false)}
+          />
+        )}
+      </div>
+    </VueContext.Provider>
+  );
+}
+
+function Navigation({ ouverte, chemin }: { ouverte: boolean; chemin: string }) {
+  const { vue, moi, peut } = useVue();
+  const parametres = useParametres();
+  const demandes = useDemandes(vue === "Membre" ? moi : undefined);
+  const notifications = useNotifications(!!moi);
+  const nom = parametres.data?.nom_association ?? "Association";
+  const compteurs: Record<string, number> = {
+    demandes: (demandes.data ?? []).filter((d) => {
+      const p = decisionPossible(d, moi, peut("examiner"), peut("accorder"));
+      return p && !p.empeche;
+    }).length,
+    notifications: (notifications.data ?? []).filter((n) => !n.lu).length,
+  };
+  return (
+    <aside className={`sidebar ${ouverte ? "open" : ""}`}>
+      <Link to="/" aria-label="coti, accueil" className="brand">
+        <span className="brand-mark">
+          c<span />
+        </span>
+        <span>
+          coti<span className="brand-dot">.</span>
+        </span>
+      </Link>
+      <div className="association-switch">
+        <div className="association-icon">{nom.charAt(0).toUpperCase()}</div>
+        <div>
+          <strong>{nom}</strong>
+          <small>Ensemble, on avance</small>
+        </div>
+      </div>
+      <nav className="nav-scroll" aria-label="Rubriques">
+        {GROUPES.map((g) => {
+          const liens = navigation.filter((n) => n.group === g.cle && rubriqueOuverte(vue, n.slug));
+          return (
+            liens.length > 0 && (
+              <div className="nav-group" key={g.cle}>
+                <p>{g.titre}</p>
+                {liens.map((n) => (
+                  <Link
+                    key={n.slug}
+                    to={n.slug ? "/$section" : "/"}
+                    {...(n.slug ? { params: { section: n.slug } } : {})}
+                    className={`nav-item ${chemin === `/${n.slug}` ? "active" : ""}`}
+                  >
+                    <n.icon size={18} />
+                    <span>{vue === "Membre" && !n.slug ? "Mon espace" : n.name}</span>
+                    {!!compteurs[n.slug] && <span className="nav-count">{compteurs[n.slug]}</span>}
+                  </Link>
+                ))}
+              </div>
+            )
+          );
+        })}
+      </nav>
     </aside>
-    <div className="workspace"><header className="topbar"><div className="topbar-left"><button className="mobile-toggle icon-button" aria-label="Ouvrir la navigation" onClick={() => setMobile(true)}><Menu size={22}/></button><span>Espace {isMember ? 'membre' : 'bureau'}</span><span className="top-divider"/><span className="premium-badge"><Sparkles size={12}/> PREMIUM</span></div><div className="topbar-right"><div className="global-search"><Search size={17}/><input aria-label="Rechercher une rubrique" placeholder="Rechercher…" value={search} onChange={e => setSearch(e.target.value)}/><kbd>⌘ K</kbd>{search && <div className="search-results">{visibleNav.filter(n => n.name.toLowerCase().includes(search.toLowerCase())).map(n => <Link key={n.slug} to={n.slug ? '/$section' : '/'} {...(n.slug ? {params:{section:n.slug}} : {})}>{n.name}</Link>)}{!visibleNav.some(n => n.name.toLowerCase().includes(search.toLowerCase())) && <p>Aucune rubrique trouvée</p>}</div>}</div><button className="icon-button help-top" aria-label="Aide" onClick={() => setHelp(true)}><HelpCircle size={19}/></button><Link to="/$section" params={{ section: 'notifications' }} className="icon-button notification-button" aria-label="Notifications"><Bell size={19}/><i/></Link><span className="top-divider"/><div className="profile"><span className="avatar profile-avatar">{initiales(nom)}</span><div><strong>{nom}</strong><small>{role}</small></div>{hydrated && vues.length > 1 && <Select value={role} onValueChange={setRole}><SelectTrigger aria-label={reel ? 'Changer de vue' : 'Choisir un rôle de démonstration'} className="role-trigger"><ChevronDown size={14}/></SelectTrigger><SelectContent>{vues.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent></Select>}{reel && <button className="icon-button" aria-label="Se déconnecter" title="Se déconnecter" onClick={() => void seDeconnecter()}><LogOut size={17}/></button>}</div></div></header>
-      <div className="demo-bar"><span className="demo-dot"/>{reel ? <span>Connecté <span className="demo-detail">· Les tableaux affichent encore des données de démonstration, sauf la gestion des comptes</span></span> : <span>Mode démonstration <span className="demo-detail">· Données fictives, aucune opération réelle</span></span>}<span>Formule Premium</span></div>
-      <main>{children}</main><footer className="app-footer"><span>coti · Ensemble, on avance.</span><span>Un espace pensé pour votre association <span>♡</span></span></footer>
+  );
+}
+
+function Cloche() {
+  const notifications = useNotifications();
+  const nombre = (notifications.data ?? []).filter((n) => !n.lu).length;
+  return (
+    <Link
+      to="/$section"
+      params={{ section: "notifications" }}
+      className="icon-button notification-button"
+      aria-label={
+        nombre ? `Notifications : ${nombre} non lue${nombre > 1 ? "s" : ""}` : "Notifications"
+      }
+    >
+      <Bell size={19} />
+      {nombre > 0 && <i>{nombre > 9 ? "9+" : nombre}</i>}
+    </Link>
+  );
+}
+
+/** Cherche une rubrique ou un membre. */
+function Recherche() {
+  const { vue } = useVue();
+  const [texte, setTexte] = useState("");
+  const membres = useMembres();
+  const { pathname } = useLocation();
+  useEffect(() => setTexte(""), [pathname]);
+  const q = texte.trim().toLowerCase();
+  const rubriques = navigation.filter(
+    (n) => rubriqueOuverte(vue, n.slug) && n.name.toLowerCase().includes(q),
+  );
+  const personnes = (membres.data ?? [])
+    .filter((m) => m.actif && m.nom_complet.toLowerCase().includes(q))
+    .slice(0, 5);
+  return (
+    <div className="global-search">
+      <Search size={17} />
+      <input
+        aria-label="Rechercher une rubrique ou un membre"
+        placeholder="Rechercher…"
+        value={texte}
+        onChange={(e) => setTexte(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && setTexte("")}
+      />
+      {q && (
+        <div className="search-results">
+          {rubriques.map((n) => (
+            <Link
+              key={n.slug}
+              to={n.slug ? "/$section" : "/"}
+              {...(n.slug ? { params: { section: n.slug } } : {})}
+              onClick={() => setTexte("")}
+            >
+              {n.name}
+            </Link>
+          ))}
+          {personnes.map((m) => (
+            <Link
+              key={m.id}
+              to="/$section"
+              params={{ section: "membres" }}
+              search={{ q: m.nom_complet }}
+              onClick={() => setTexte("")}
+            >
+              {m.nom_complet} <small>Membre</small>
+            </Link>
+          ))}
+          {!rubriques.length && !personnes.length && <p>Aucun résultat</p>}
+        </div>
+      )}
     </div>
-    <Dialog open={help} onOpenChange={setHelp}><DialogContent><DialogTitle>Bienvenue dans coti</DialogTitle><DialogDescription>Ce prototype présente l’offre Premium avec des données fictives. Explorez les rubriques et changez de rôle pour découvrir l’espace membre. Aucun paiement ou enregistrement réel n’est effectué.</DialogDescription><Link to="/$section" params={{section:'guide'}} className="btn primary" onClick={() => setHelp(false)}>Consulter le guide</Link></DialogContent></Dialog>
-  </div></DemoContext.Provider>;
+  );
+}
+
+function MonCompte({
+  vues,
+  setVue,
+  droits,
+  onClose,
+}: {
+  vues: string[];
+  setVue: (v: string) => void;
+  droits: Droits;
+  onClose: () => void;
+}) {
+  const { vue, nom } = useVue();
+  const [mdp, setMdp] = useState(false);
+  return (
+    <Fenetre
+      titre={nom}
+      description={
+        droits.membre
+          ? `Votre identifiant de connexion : ${droits.membre.identifiant}`
+          : "Compte d'administration"
+      }
+      onClose={onClose}
+    >
+      {mdp ? (
+        <FormulaireMotDePasse
+          onFini={() => {
+            toast.success("Mot de passe changé.");
+            onClose();
+          }}
+        />
+      ) : (
+        <div className="account">
+          {vues.length > 1 && (
+            <fieldset>
+              <legend>Voir l'application comme</legend>
+              {vues.map((v) => (
+                <button
+                  key={v}
+                  className={`btn ${v === vue ? "primary" : "outline"}`}
+                  aria-pressed={v === vue}
+                  onClick={() => {
+                    setVue(v);
+                    onClose();
+                  }}
+                >
+                  {v}
+                </button>
+              ))}
+            </fieldset>
+          )}
+          <div className="account-actions">
+            <button className="btn outline" onClick={() => setMdp(true)}>
+              <KeyRound size={16} />
+              Changer mon mot de passe
+            </button>
+            <button className="btn outline" onClick={() => void seDeconnecter()}>
+              <LogOut size={16} />
+              Se déconnecter
+            </button>
+          </div>
+        </div>
+      )}
+    </Fenetre>
+  );
 }

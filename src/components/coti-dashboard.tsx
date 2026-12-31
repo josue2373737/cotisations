@@ -1,31 +1,637 @@
-import { useState } from 'react';
-import { Link } from '@tanstack/react-router';
-import { ArrowDownLeft, ArrowUpRight, ArrowRight, Plus, Wallet, Users, HandCoins, Clock3, CalendarDays, ChevronDown, MoreHorizontal, TrendingUp, Sparkles, MapPin, ShieldCheck, Check } from 'lucide-react';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog';
-import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from './ui/select';
-import { useDemo } from './coti-shell';
-import { money, operations, requests } from './coti-data';
-import { toast } from 'sonner';
+import { useState, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
+import {
+  ArrowDownLeft,
+  ArrowRight,
+  CalendarDays,
+  CircleAlert,
+  Clock3,
+  FileChartColumn,
+  HandCoins,
+  Plus,
+  Repeat2,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
+import { Etat, Statut, VoirPlus } from "./coti-commun";
+import { GraphiqueMois } from "./coti-graphiques";
+import { useVue } from "./coti-vue";
+import { TableOperations, FormulaireOperation } from "./sections/finances";
+import { NouvelleDemande } from "./sections/demandes";
+import { InfosSeance } from "./sections/reunions";
+import { decisionPossible, evolutionCaisse, prochaineSeance } from "@/lib/coti-calculs";
+import {
+  aujourdhui,
+  dansCombien,
+  dateCourte,
+  dateLongue,
+  debutMois,
+  fcfa,
+  LIBELLE_DEMANDE,
+  majuscule,
+  moisCourt,
+  moisLong,
+  montant,
+  STATUT_DEMANDE,
+  versDate,
+} from "@/lib/coti-format";
+import {
+  useAmendes,
+  useAnnonces,
+  useBilans,
+  useCaisse,
+  useDemandes,
+  useMembres,
+  useMois,
+  useOperations,
+  useRetards,
+  useSeances,
+  useSoldes,
+  useTours,
+} from "@/lib/coti-donnees";
 
-export function Avatar({ initials, tone = 'green' }: { initials: string; tone?: string }) { return <span className={`avatar avatar-${tone}`}>{initials}</span>; }
-export function OperationForm({ open, onClose, request = false }: { open: boolean; onClose: () => void; request?: boolean }) {
-  const [type, setType] = useState(request ? 'Prêt' : 'Cotisation');
-  const [submitted, setSubmitted] = useState(false);
-  return <Dialog open={open} onOpenChange={value => { if(!value) { onClose(); setSubmitted(false); } }}><DialogContent><DialogTitle>{submitted ? 'Simulation terminée' : request ? 'Nouvelle demande' : 'Enregistrer une opération'}</DialogTitle><DialogDescription>Démonstration uniquement : aucune donnée ne sera enregistrée.</DialogDescription>{submitted ? <div className="success-preview"><Check size={32}/><h3>{request ? 'Votre demande a été simulée' : 'Votre saisie a été simulée'}</h3><p>{request ? 'Dans l’application finale, elle sera examinée par le commissaire, puis par le trésorier.' : 'Dans l’application finale, la saisie sera confirmée par le serveur avant de mettre à jour le journal.'}</p><button className="btn primary" onClick={() => { onClose(); setSubmitted(false); }}>Terminer</button></div> : <form className="demo-form" onSubmit={e => { e.preventDefault(); setSubmitted(true); }}><label>Type<Select value={type} onValueChange={setType}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{(request ? ['Prêt','Aide','Secours'] : ['Cotisation','Remboursement','Paiement d’amende']).map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent></Select></label>{!request && <label>Membre<input required placeholder="Nom du membre" /></label>}<label>Montant (FCFA)<input required type="number" min="1" step="1" placeholder="10 000" /></label>{request && type === 'Prêt' && <label>Durée souhaitée (mois)<input type="number" min="1" required placeholder="3"/></label>}<label>{request ? 'Motif' : 'Commentaire'}<textarea required={request} placeholder={request ? 'Expliquez votre demande…' : 'Précisions sur cette opération…'} /></label><div className="form-note"><ShieldCheck size={16}/>Les paiements sont effectués hors application.</div><button className="btn primary" type="submit">{request ? 'Simuler l’envoi de la demande' : 'Simuler l’enregistrement'}</button></form>}</DialogContent></Dialog>;
-}
-export function CashChart({ compact = false }: { compact?: boolean }) {
- const [period, setPeriod] = useState('6 derniers mois');
- return <section className="panel chart-panel"><div className="panel-heading"><div><h2>Évolution de la caisse <span className="tiny-premium"><Sparkles size={11}/></span></h2><p>Une vue claire de votre santé financière</p></div><Select value={period} onValueChange={setPeriod}><SelectTrigger className="period-select" aria-label="Période du graphique"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="6 derniers mois">6 derniers mois</SelectItem><SelectItem value="3 derniers mois">3 derniers mois</SelectItem></SelectContent></Select></div><div className="chart-total"><strong>2 450 000 <small>FCFA</small></strong><span><TrendingUp size={13}/> +18,4 % <small>sur la période</small></span></div><div className={`cash-chart ${compact ? 'compact' : ''}`}><div className="chart-y"><span>3 000 000</span><span>2 000 000</span><span>1 000 000</span><span>0</span></div><div className="chart-plot"><svg viewBox="0 0 700 200" preserveAspectRatio="none" role="img" aria-label={`Évolution fictive de la caisse, ${period}`}><defs><linearGradient id="cashFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--primary)" stopOpacity=".18"/><stop offset="100%" stopColor="var(--primary)" stopOpacity=".01"/></linearGradient></defs><path className="chart-grid" d="M0 20H700 M0 75H700 M0 130H700 M0 185H700"/><path d={period === '6 derniers mois' ? 'M0 149 C55 150 70 114 140 113 S210 145 280 121 S345 83 420 85 S485 83 560 57 S640 60 700 26 L700 200 L0 200Z' : 'M0 121 C130 125 180 85 260 85 S430 77 470 57 S620 60 700 26 L700 200 L0 200Z'} fill="url(#cashFill)"/><path d={period === '6 derniers mois' ? 'M0 149 C55 150 70 114 140 113 S210 145 280 121 S345 83 420 85 S485 83 560 57 S640 60 700 26' : 'M0 121 C130 125 180 85 260 85 S430 77 470 57 S620 60 700 26'} fill="none" stroke="var(--primary)" strokeWidth="3"/><circle cx="699" cy="26" r="5" fill="var(--primary)" stroke="var(--card)" strokeWidth="3"/></svg><div className="chart-x">{(period === '6 derniers mois' ? ['Juil.','Août','Sept.','Oct.','Nov.','Déc.'] : ['Oct.','Nov.','Déc.']).map(m => <span key={m}>{m}</span>)}</div></div></div><div className="chart-legend"><i/>Solde de la caisse<span>Année 2026 · FCFA</span></div></section>;
-}
-export function OperationsTable({ all = false }: { all?: boolean }) { return <div className="table-scroll"><table className="operations-table"><thead><tr><th>Membre</th><th>Type</th><th>Date</th><th className="align-right">Montant</th><th>Statut</th></tr></thead><tbody>{(all ? [...operations, ...operations.map(o => ({...o,date:'22 déc. 2026'}))] : operations).map((o,i) => <tr key={i}><td><div className="person"><Avatar initials={o.initials} tone={o.tone}/><strong>{o.name}</strong></div></td><td><span className={`type-tag ${o.amount < 0 ? 'loan' : ''}`}>{o.type}</span></td><td className="muted">{o.date}</td><td className={`align-right amount ${o.amount < 0 ? 'negative' : ''}`}>{o.amount > 0 ? '+' : '−'} {money(Math.abs(o.amount))} <small>FCFA</small></td><td><span className="status"><span/> {o.status}</span></td></tr>)}</tbody></table></div>; }
 export function Dashboard() {
- const {role, nom, reel} = useDemo(); const prenom = nom.split(' ')[0]; const [form, setForm] = useState(false); const member = role === 'Membre'; const administrator = role === 'Administrateur';
- if (administrator) return <div className="page-content"><div className="page-heading"><div><p className="eyebrow">VOTRE ESPACE D’ADMINISTRATION</p><h1>Bonjour, {prenom} <span className="greeting-dot">✦</span></h1><p>Gérez les comptes, sans accès aux opérations financières.</p></div></div><section className="panel empty-panel"><Users size={40}/><h2>Administration des comptes</h2><p>Le rôle administrateur technique ne donne aucun droit financier.</p><Link className="btn primary" to="/$section" params={{section:'membres'}}>{reel ? 'Gérer les comptes des membres' : 'Consulter les comptes de démonstration'}</Link></section></div>;
- return <div className="page-content"><div className="page-heading"><div><div className="eyebrow">{member ? 'VOTRE SITUATION PERSONNELLE' : 'VOTRE ASSOCIATION, EN UN COUP D’ŒIL'}</div><h1>Bonjour, {prenom} <span className="greeting-dot">✦</span></h1><p>{member ? 'Retrouvez vos cotisations, vos demandes et vos prochaines réunions.' : 'Voici ce qui se passe dans votre association aujourd’hui.'}</p></div><div className="page-actions"><div className="date-chip"><CalendarDays size={15}/>25 décembre 2026</div>{(member || ['Président','Commissaire aux comptes'].includes(role)) && <button className="btn primary" onClick={() => setForm(true)}><Plus size={17}/>{member ? 'Nouvelle demande' : 'Nouvelle opération'}</button>}</div></div>
- <div className="metrics-grid"><div className="metric-card cash-metric"><div className="metric-top"><span>{member ? 'Total cotisé' : 'Caisse disponible'}</span><Wallet size={19}/></div><div className="metric-value">{member ? '120 000' : '2 450 000'} <small>FCFA</small></div><div className="metric-bottom"><span><ArrowUpRight size={13}/>{member ? 'À jour' : '+18,4 %'}</span><small>{member ? 'sur l’année 2026' : 'par rapport au mois dernier'}</small></div><div className="metric-circles"/></div><Metric title={member ? 'Reste à cotiser' : 'Cotisations du mois'} value={member ? '0' : '480 000'} icon={ArrowDownLeft} tone="green" bottom={member ? 'Aucun retard de cotisation' : '48 membres sur 52 ont cotisé'} progress={!member}/><Metric title={member ? 'Dettes en cours' : 'Prêts en cours'} value={member ? '75 000' : '625 000'} icon={HandCoins} tone="gold" bottom={member ? 'Un prêt en cours' : '8 prêts en cours de remboursement'}/><Metric title={member ? 'Amendes impayées' : 'Membres actifs'} value={member ? '0' : '52'} icon={Users} tone="blue" bottom={member ? 'Aucune amende impayée' : '+2 nouveaux membres ce mois-ci'} currency={member}/></div>
- {member ? <section className="panel"><div className="panel-heading"><div><h2>Mon historique</h2><p>Opérations fictives de votre compte personnel</p></div></div><OperationsTable/></section> : <div className="overview-grid"><CashChart/><section className="panel awaiting-panel"><div className="panel-heading"><div><h2>À votre attention <span className="count-badge">5</span></h2><p>Les actions qui font avancer les choses</p></div><span className="icon-button"><MoreHorizontal size={18}/></span></div><div className="attention-row"><span className="attention-icon gold"><HandCoins size={18}/></span><div><strong>3 demandes à examiner</strong><p>2 prêts et 1 aide en attente</p></div><Link to="/$section" params={{section:'demandes'}} aria-label="Voir les demandes"><ArrowRight size={17}/></Link></div><div className="attention-row"><span className="attention-icon rose"><Clock3 size={18}/></span><div><strong>4 membres en retard</strong><p>Cotisations de décembre</p></div><Link to="/$section" params={{section:'membres'}} aria-label="Voir les membres en retard"><ArrowRight size={17}/></Link></div><div className="attention-row"><span className="attention-icon blue"><FileIcon/></span><div><strong>Bilan de décembre</strong><p>À préparer avant le 31 décembre</p></div><Link to="/$section" params={{section:'bilans'}} aria-label="Voir le bilan de décembre"><ArrowRight size={17}/></Link></div><div className="attention-note"><ShieldCheck size={16}/><span>Chaque action est tracée.<br/>Votre association est entre de bonnes mains.</span></div></section></div>}
- <div className="lower-grid"><section className="panel recent-panel"><div className="panel-heading"><div><h2>{member ? 'Mes demandes' : 'Dernières opérations'}</h2><p>{member ? 'Suivez les étapes de validation' : 'Les mouvements récents de votre association'}</p></div><Link className="text-link" to="/$section" params={{section:member ? 'demandes':'finances'}}>Tout voir <ArrowRight size={14}/></Link></div>{member ? <div className="member-request"><span className="type-tag loan">Prêt</span><strong>75 000 FCFA</strong><span className="status">Accepté</span><p>Données fictives · accord du commissaire et du trésorier</p></div> : <OperationsTable/>}<div className="table-foot"><span>{member ? 'Données fictives' : '4 opérations récentes · Montants en FCFA'}</span><span><ShieldCheck size={13}/>Historique traçable</span></div></section><section className="panel meeting-panel"><div className="panel-heading"><h2>Prochaine réunion</h2><CalendarDays size={18} className="muted"/></div><div className="meeting-date"><div><strong>28</strong><span>DÉC.</span></div><span className="status neutral">Dans 3 jours</span></div><h3>Ensemble pour clôturer l’année</h3><p>Réunion mensuelle de l’association</p><div className="meeting-info"><Clock3 size={15}/>Dimanche 28 décembre · 15h00</div><div className="meeting-info"><MapPin size={15}/>Chez Mme Marie Ngo Mbog</div><div className="meeting-attendees"><div className="avatar-stack"><Avatar initials="MN" tone="rose"/><Avatar initials="PA" tone="blue"/><Avatar initials="EM" tone="gold"/><span className="avatar more-avatar">+45</span></div><span>On se retrouve bientôt !</span></div><Link to="/$section" params={{section:'reunions'}} className="btn outline">Voir la réunion <ArrowRight size={15}/></Link></section></div>
- <div className="community-banner"><div className="community-symbol"><Users size={27}/></div><div><h3>Une association forte, c’est une gestion transparente.</h3><p>Chaque cotisation compte. Chaque membre aussi.</p></div><span className="community-art">✳</span></div><OperationForm open={form} onClose={() => setForm(false)} request={member}/></div>;
+  const { vue } = useVue();
+  if (vue === "Administrateur") return <AccueilAdmin />;
+  if (vue === "Membre") return <AccueilMembre />;
+  return <AccueilBureau key={vue} />;
 }
-function FileIcon() { return <CalendarDays size={18}/>; }
-function Metric({title,value,icon:Icon,tone,bottom,progress=false,currency=true}:{title:string;value:string;icon:typeof Wallet;tone:string;bottom:string;progress?:boolean;currency?:boolean}) {return <div className="metric-card"><div className="metric-top"><span>{title}</span><span className={`metric-icon ${tone}`}><Icon size={18}/></span></div><div className="metric-value">{value} {currency && <small>FCFA</small>}</div>{progress && <div className="metric-progress"><i/></div>}<div className="metric-bottom"><small>{bottom}</small></div></div>;}
+
+function Entete({
+  surtitre,
+  texte,
+  action,
+}: {
+  surtitre: string;
+  texte: string;
+  action?: ReactNode;
+}) {
+  const { nom } = useVue();
+  return (
+    <div className="page-heading">
+      <div>
+        <div className="eyebrow">{surtitre}</div>
+        <h1>Bonjour, {nom.split(" ")[0]}</h1>
+        <p>{texte}</p>
+      </div>
+      <div className="page-actions">
+        <div className="date-chip">
+          <CalendarDays size={15} />
+          {dateLongue(aujourdhui())}
+        </div>
+        {action}
+      </div>
+    </div>
+  );
+}
+
+function Tuile({
+  titre,
+  valeur,
+  icone: Icone,
+  ton,
+  detail,
+  unite = "FCFA",
+  principale,
+}: {
+  titre: string;
+  valeur: string | undefined;
+  icone: LucideIcon;
+  ton: string;
+  detail: string | undefined;
+  unite?: string;
+  principale?: boolean;
+}) {
+  return (
+    <div className={`metric-card ${principale ? "cash-metric" : ""}`}>
+      <div className="metric-top">
+        <span>{titre}</span>
+        <span className={`metric-icon ${ton}`}>
+          <Icone size={18} />
+        </span>
+      </div>
+      <div className="metric-value">
+        {valeur ?? "…"} {unite && <small>{unite}</small>}
+      </div>
+      <div className="metric-bottom">
+        <small>{detail}</small>
+      </div>
+    </div>
+  );
+}
+
+function AccueilAdmin() {
+  const membres = useMembres();
+  const actifs = (membres.data ?? []).filter((m) => m.actif);
+  const sansAcces = actifs.filter((m) => !m.user_id).length;
+  return (
+    <div className="page-content">
+      <Entete
+        surtitre="ADMINISTRATION"
+        texte="Vous gérez les comptes, sans accès aux chiffres de l'association."
+      />
+      <div className="metrics-grid">
+        <Tuile
+          principale
+          titre="Membres actifs"
+          valeur={membres.data && String(actifs.length)}
+          unite=""
+          icone={Users}
+          ton="green"
+          detail="Dans l'association"
+        />
+        <Tuile
+          titre="Accès à créer"
+          valeur={membres.data && String(sansAcces)}
+          unite=""
+          icone={CircleAlert}
+          ton="gold"
+          detail={sansAcces ? "Ces membres ne peuvent pas se connecter" : "Tous ont leur accès"}
+        />
+      </div>
+      <Link className="btn primary" to="/$section" params={{ section: "membres" }}>
+        <Users size={16} />
+        Gérer les comptes
+      </Link>
+    </div>
+  );
+}
+
+function AccueilMembre() {
+  const { moi } = useVue();
+  const soldes = useSoldes();
+  const demandes = useDemandes(moi);
+  const operations = useOperations({ membreId: moi });
+  const [demande, setDemande] = useState(false);
+  const s = soldes.data?.find((x) => x.membre_id === moi);
+  const lignes = operations.data?.pages.flat() ?? [];
+  const prets = (demandes.data ?? []).filter((d) => d.type === "pret" && d.statut === "accordee");
+  return (
+    <div className="page-content">
+      <Entete
+        surtitre="VOTRE SITUATION"
+        texte="Vos cotisations, vos demandes et la prochaine réunion."
+        action={
+          <button className="btn primary" onClick={() => setDemande(true)}>
+            <Plus size={17} />
+            Nouvelle demande
+          </button>
+        }
+      />
+      <div className="metrics-grid">
+        <Tuile
+          principale
+          titre="Total cotisé"
+          valeur={s && montant(s.total_cotise)}
+          icone={Wallet}
+          ton="green"
+          detail="Depuis votre adhésion"
+        />
+        <Tuile
+          titre="Reste à cotiser"
+          valeur={s && montant(s.reste_a_cotiser)}
+          icone={ArrowDownLeft}
+          ton="green"
+          detail={s && (s.reste_a_cotiser ? "Pour les réunions déjà tenues" : "Vous êtes à jour")}
+        />
+        <Tuile
+          titre="Prêts à rembourser"
+          valeur={s && montant(s.dette_prets)}
+          icone={HandCoins}
+          ton="gold"
+          detail={
+            prets.length
+              ? `${prets.length} prêt${prets.length > 1 ? "s" : ""} en cours`
+              : "Aucun prêt en cours"
+          }
+        />
+        <Tuile
+          titre="Amendes à payer"
+          valeur={s && montant(s.amendes_impayees)}
+          icone={CircleAlert}
+          ton="blue"
+          detail={s && (s.amendes_impayees ? "À régler au commissaire" : "Aucune amende")}
+        />
+      </div>
+      <div className="lower-grid">
+        <section className="panel">
+          <div className="panel-heading">
+            <h2>Mon historique</h2>
+          </div>
+          <Etat
+            requete={operations}
+            vide={!lignes.length}
+            messageVide="Aucune opération à votre nom pour l'instant."
+          >
+            <TableOperations lignes={lignes} sansMembre />
+            <VoirPlus requete={operations} />
+          </Etat>
+        </section>
+        <div className="stack">
+          <ProchaineReunion />
+          <MesDemandes />
+          <DerniereAnnonce />
+        </div>
+      </div>
+      {demande && <NouvelleDemande onClose={() => setDemande(false)} />}
+    </div>
+  );
+}
+
+function MesDemandes() {
+  const { moi } = useVue();
+  const demandes = useDemandes(moi);
+  const lignes = (demandes.data ?? []).slice(0, 4);
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>Mes demandes</h2>
+        <Link className="text-link" to="/$section" params={{ section: "demandes" }}>
+          Tout voir <ArrowRight size={14} />
+        </Link>
+      </div>
+      <Etat requete={demandes} vide={!lignes.length} messageVide="Aucune demande envoyée.">
+        <ul className="mini-list padded">
+          {lignes.map((d) => (
+            <li key={d.id}>
+              <span>
+                {LIBELLE_DEMANDE[d.type]} · {fcfa(d.montant)} <small>{dateCourte(d.cree_le)}</small>
+              </span>
+              <Statut {...(STATUT_DEMANDE[d.statut] ?? { texte: d.statut, ton: "neutre" })} />
+            </li>
+          ))}
+        </ul>
+      </Etat>
+    </section>
+  );
+}
+
+function AccueilBureau() {
+  const { vue, peut } = useVue();
+  const finances = peut("finances");
+  const [operation, setOperation] = useState(false);
+  return (
+    <div className="page-content">
+      <Entete
+        surtitre={vue.toUpperCase()}
+        texte="Voici où en est votre association aujourd'hui."
+        action={
+          peut("saisir") && (
+            <button className="btn primary" onClick={() => setOperation(true)}>
+              <Plus size={17} />
+              Nouvelle opération
+            </button>
+          )
+        }
+      />
+      {finances ? <Chiffres /> : <ChiffresVie />}
+      {finances ? (
+        <div className="overview-grid">
+          <EvolutionCaisse />
+          <Attention />
+        </div>
+      ) : (
+        <div className="overview-grid">
+          <Attention />
+          <ProchaineReunion />
+        </div>
+      )}
+      <div className="lower-grid">
+        {finances ? <DernieresOperations /> : <DerniereAnnonce />}
+        {finances && <ProchaineReunion />}
+      </div>
+      {operation && <FormulaireOperation onClose={() => setOperation(false)} />}
+    </div>
+  );
+}
+
+function Chiffres() {
+  const caisse = useCaisse(true);
+  const mois = useMois(true);
+  const soldes = useSoldes();
+  const demandes = useDemandes();
+  const courant = debutMois(0);
+  const duMois = (type?: string) =>
+    (mois.data ?? [])
+      .filter((l) => l.mois === courant && (!type || l.type === type))
+      .reduce((t, l) => t + l.entrees - l.sorties, 0);
+  const actifs = (soldes.data ?? []).filter((s) => s.actif);
+  const enRetard = actifs.filter((s) => s.reste_a_cotiser > 0).length;
+  const prets = (demandes.data ?? []).filter((d) => d.type === "pret" && d.statut === "accordee");
+  const variation = duMois();
+  return (
+    <div className="metrics-grid">
+      <Tuile
+        principale
+        titre="Caisse disponible"
+        valeur={caisse.data && montant(caisse.data.solde)}
+        icone={Wallet}
+        ton="green"
+        detail={mois.data && `${variation < 0 ? "−" : "+"} ${fcfa(Math.abs(variation))} ce mois-ci`}
+      />
+      <Tuile
+        titre="Cotisations du mois"
+        valeur={mois.data && montant(duMois("cotisation"))}
+        icone={ArrowDownLeft}
+        ton="green"
+        detail={majuscule(moisLong(courant))}
+      />
+      <Tuile
+        titre="Prêts à rembourser"
+        valeur={demandes.data && montant(prets.reduce((t, d) => t + (d.reste_du ?? 0), 0))}
+        icone={HandCoins}
+        ton="gold"
+        detail={demandes.data && `${prets.length} prêt${prets.length > 1 ? "s" : ""} en cours`}
+      />
+      <Tuile
+        titre="Membres à jour"
+        valeur={soldes.data && String(actifs.length - enRetard)}
+        unite={soldes.data ? `sur ${actifs.length}` : ""}
+        icone={Users}
+        ton="blue"
+        detail={soldes.data && (enRetard ? `${enRetard} en retard de cotisation` : "Aucun retard")}
+      />
+    </div>
+  );
+}
+
+function ChiffresVie() {
+  const membres = useMembres();
+  const seances = useSeances();
+  const annonces = useAnnonces();
+  const annee = aujourdhui().slice(0, 4);
+  const tenues = (seances.data ?? []).filter(
+    (s) => s.statut === "tenue" && s.date_seance.startsWith(annee),
+  ).length;
+  return (
+    <div className="metrics-grid three">
+      <Tuile
+        principale
+        titre="Membres actifs"
+        valeur={membres.data && String(membres.data.filter((m) => m.actif).length)}
+        unite=""
+        icone={Users}
+        ton="green"
+        detail="Dans l'association"
+      />
+      <Tuile
+        titre="Réunions tenues"
+        valeur={seances.data && String(tenues)}
+        unite=""
+        icone={CalendarDays}
+        ton="gold"
+        detail={`En ${annee}`}
+      />
+      <Tuile
+        titre="Annonces publiées"
+        valeur={annonces.data && String(annonces.data.length)}
+        unite=""
+        icone={FileChartColumn}
+        ton="blue"
+        detail={
+          annonces.data?.[0] ? `La dernière le ${dateCourte(annonces.data[0].publie_le)}` : "Aucune"
+        }
+      />
+    </div>
+  );
+}
+
+function EvolutionCaisse() {
+  const mois = useMois(true);
+  const points = evolutionCaisse(mois.data ?? []).slice(-6);
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <div>
+          <h2>Évolution de la caisse</h2>
+          <p>6 derniers mois, en FCFA</p>
+        </div>
+        <Link className="text-link" to="/$section" params={{ section: "statistiques" }}>
+          Statistiques <ArrowRight size={14} />
+        </Link>
+      </div>
+      <Etat
+        requete={mois}
+        vide={!points.length}
+        messageVide="Le graphique apparaîtra après la première opération."
+      >
+        <GraphiqueMois points={points} type="caisse" />
+      </Etat>
+    </section>
+  );
+}
+
+type Action = {
+  icone: LucideIcon;
+  ton: string;
+  titre: string;
+  detail: string;
+  section: string;
+};
+const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? plusieurs : un}`;
+
+/** Ce qui attend la personne connectée, selon son rôle. Rien d'inventé : tout vient de la base. */
+function Attention() {
+  const { moi, peut } = useVue();
+  const finances = peut("finances");
+  const demandes = useDemandes();
+  const amendes = useAmendes();
+  const seances = useSeances();
+  const soldes = useSoldes(finances);
+  const retards = useRetards(finances);
+  const tours = useTours();
+  const bilans = useBilans(peut("examiner"));
+  const jour = aujourdhui();
+  const actions: Action[] = [];
+
+  const aDecider = (demandes.data ?? []).filter((d) => {
+    const p = decisionPossible(d, moi, peut("examiner"), peut("accorder"));
+    return p && !p.empeche;
+  });
+  if (aDecider.length)
+    actions.push({
+      icone: HandCoins,
+      ton: "gold",
+      titre: pluriel(aDecider.length, "demande à décider", "demandes à décider"),
+      detail: `${fcfa(aDecider.reduce((t, d) => t + d.montant, 0))} demandés`,
+      section: "demandes",
+    });
+  const signalees = (amendes.data ?? []).filter(
+    (a) => a.statut === "signalee" && a.signale_par !== moi && a.membre_id !== moi,
+  ).length;
+  if (peut("examiner") && signalees)
+    actions.push({
+      icone: CircleAlert,
+      ton: "rose",
+      titre: pluriel(signalees, "amende à valider", "amendes à valider"),
+      detail: "Signalées par le censeur",
+      section: "amendes",
+    });
+  const passees = (seances.data ?? []).filter((s) => s.statut === "prevue" && s.date_seance < jour);
+  if (peut("secretariat") && passees.length)
+    actions.push({
+      icone: CalendarDays,
+      ton: "blue",
+      titre: pluriel(passees.length, "réunion passée à confirmer", "réunions passées à confirmer"),
+      detail: "Indiquez si elle a été tenue ou annulée",
+      section: "reunions",
+    });
+  if (peut("secretariat") && seances.data && !prochaineSeance(seances.data))
+    actions.push({
+      icone: CalendarDays,
+      ton: "blue",
+      titre: "Aucune réunion à venir",
+      detail: "Planifiez la prochaine",
+      section: "reunions",
+    });
+  const enRetard = (soldes.data ?? []).filter((s) => s.actif && s.reste_a_cotiser > 0);
+  if (enRetard.length)
+    actions.push({
+      icone: Clock3,
+      ton: "rose",
+      titre: pluriel(
+        enRetard.length,
+        "membre en retard de cotisation",
+        "membres en retard de cotisation",
+      ),
+      detail: `${fcfa(enRetard.reduce((t, s) => t + s.reste_a_cotiser, 0))} à recevoir`,
+      section: "membres",
+    });
+  if (retards.data?.length)
+    actions.push({
+      icone: HandCoins,
+      ton: "rose",
+      titre: pluriel(retards.data.length, "prêt en retard", "prêts en retard"),
+      detail: retards.data.map((r) => r.nom_complet).join(", "),
+      section: "demandes",
+    });
+  const suivant = [...(tours.data ?? [])]
+    .sort((a, b) => b.cycle - a.cycle || a.ordre - b.ordre)
+    .find((t) => t.operation_id === null);
+  if (peut("accorder") && suivant && suivant.membre_id !== moi)
+    actions.push({
+      icone: Repeat2,
+      ton: "gold",
+      titre: "Prochaine cagnotte à remettre",
+      detail: `Tour n° ${suivant.ordre} du cycle ${suivant.cycle}`,
+      section: "tontine",
+    });
+  const dernierMois = debutMois(-1);
+  const bilan = bilans.data?.find((b) => b.mois === dernierMois);
+  if (peut("examiner") && bilans.data && bilan?.statut !== "valide")
+    actions.push({
+      icone: FileChartColumn,
+      ton: "blue",
+      titre: `Bilan de ${moisLong(dernierMois)}`,
+      detail: bilan ? "Préparé, à valider" : "À préparer",
+      section: "bilans",
+    });
+
+  return (
+    <section className="panel awaiting-panel">
+      <div className="panel-heading">
+        <h2>
+          À votre attention{" "}
+          {actions.length > 0 && <span className="count-badge">{actions.length}</span>}
+        </h2>
+      </div>
+      <Etat
+        requete={demandes}
+        vide={!actions.length}
+        messageVide="Rien ne vous attend. Tout est à jour."
+      >
+        {actions.map((a) => (
+          <Link
+            key={a.titre}
+            to="/$section"
+            params={{ section: a.section }}
+            className="attention-row"
+          >
+            <span className={`attention-icon ${a.ton}`}>
+              <a.icone size={18} />
+            </span>
+            <div>
+              <strong>{a.titre}</strong>
+              <p>{a.detail}</p>
+            </div>
+            <ArrowRight size={17} />
+          </Link>
+        ))}
+      </Etat>
+    </section>
+  );
+}
+
+function DernieresOperations() {
+  const operations = useOperations();
+  const lignes = (operations.data?.pages[0] ?? []).slice(0, 6);
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>Dernières opérations</h2>
+        <Link className="text-link" to="/$section" params={{ section: "finances" }}>
+          Tout voir <ArrowRight size={14} />
+        </Link>
+      </div>
+      <Etat requete={operations} vide={!lignes.length} messageVide="Aucune opération enregistrée.">
+        <TableOperations lignes={lignes} />
+      </Etat>
+    </section>
+  );
+}
+
+function ProchaineReunion() {
+  const seances = useSeances();
+  const s = prochaineSeance(seances.data);
+  return (
+    <section className="panel meeting-panel">
+      <div className="panel-heading">
+        <h2>Prochaine réunion</h2>
+        <CalendarDays size={18} className="muted" />
+      </div>
+      <Etat requete={seances} vide={!s} messageVide="Aucune réunion planifiée.">
+        {s && (
+          <>
+            <div className="meeting-date">
+              <div>
+                <strong>{versDate(s.date_seance).getDate()}</strong>
+                <span>{moisCourt(s.date_seance).toUpperCase()}</span>
+              </div>
+              <span className="status neutral">{dansCombien(s.date_seance)}</span>
+            </div>
+            <h3>{s.titre || "Réunion de l'association"}</h3>
+            <InfosSeance seance={s} />
+            <Link to="/$section" params={{ section: "reunions" }} className="btn outline">
+              Voir les réunions <ArrowRight size={15} />
+            </Link>
+          </>
+        )}
+      </Etat>
+    </section>
+  );
+}
+
+function DerniereAnnonce() {
+  const annonces = useAnnonces();
+  const a = annonces.data?.[0];
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>Dernière annonce</h2>
+        <Link className="text-link" to="/$section" params={{ section: "annonces" }}>
+          Tout voir <ArrowRight size={14} />
+        </Link>
+      </div>
+      <Etat requete={annonces} vide={!a} messageVide="Aucune annonce publiée.">
+        {a && (
+          <div className="last-news">
+            <strong>{a.titre}</strong>
+            <small>{dateCourte(a.publie_le)}</small>
+            {a.contenu && <p className="long-text clamp">{a.contenu}</p>}
+          </div>
+        )}
+      </Etat>
+    </section>
+  );
+}

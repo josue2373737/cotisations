@@ -3,9 +3,11 @@
 // elle, se met UNIQUEMENT comme secret dans le tableau de bord Cloudflare, jamais ici.
 {
   "name": "coti",
+  // Version du moteur de Cloudflare avec laquelle le site a été testé : elle ne change que si on la change ici.
+  "compatibility_date": "2026-12-01",
   "vars": {
     "SUPABASE_URL": "https://djeqfhjtntlgwqhcchux.supabase.co",
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_ivgjZEZf83Vy3ueoXoVqpA_uj6rr3cO",
-    "COTI_DOMAINE_COMPTES": "membres.coti.app"
-  }
+    "COTI_DOMAINE_COMPTES": "membres.coti.app",
+  },
 }

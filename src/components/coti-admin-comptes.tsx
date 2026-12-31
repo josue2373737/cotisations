@@ -1,25 +1,33 @@
 import { useState, type FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { KeyRound, LoaderCircle, Plus, ShieldCheck, UserPlus } from "lucide-react";
+import { Copy, KeyRound, LoaderCircle, Plus, ShieldCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
+import { Etat, Statut } from "./coti-commun";
 import { identifiantSchema, LIBELLE_ROLE, messageServeur, type RoleBase } from "@/lib/coti-acces";
-import { creerAcces, reinitialiserMotDePasse } from "@/lib/comptes.functions";
+import { aujourdhui } from "@/lib/coti-format";
+import { useMembres, type Membre as Fiche } from "@/lib/coti-donnees";
+import { changerIdentifiant, creerAcces, reinitialiserMotDePasse } from "@/lib/comptes.functions";
 
-type Fiche = {
-  id: string;
-  identifiant: string;
-  nom_complet: string;
-  telephone: string | null;
-  roles: RoleBase[];
-  actif: boolean;
-  user_id: string | null;
-};
 type Acces = { nom_complet: string; identifiant: string; mot_de_passe: string };
 
 const ROLES = Object.keys(LIBELLE_ROLE) as RoleBase[];
+
+async function copier(acces: Acces[]) {
+  const texte = acces
+    .map(
+      (a) => `${a.nom_complet}\nIdentifiant : ${a.identifiant}\nMot de passe : ${a.mot_de_passe}`,
+    )
+    .join("\n\n");
+  try {
+    await navigator.clipboard.writeText(texte);
+    toast.success("Accès copiés.");
+  } catch {
+    toast.error("La copie n'est pas possible ici. Notez les accès.");
+  }
+}
 
 /** Écran de l'administrateur : fiches des membres et accès de connexion. Aucun chiffre financier ici. */
 export function AdminComptes() {
@@ -29,24 +37,14 @@ export function AdminComptes() {
   const creer = useServerFn(creerAcces);
   const reinit = useServerFn(reinitialiserMotDePasse);
 
-  const fiches = useQuery({
-    queryKey: ["admin_membres"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("membres")
-        .select("id, identifiant, nom_complet, telephone, roles, actif, user_id")
-        .order("nom_complet");
-      if (error) throw error;
-      return data as Fiche[];
-    },
-  });
+  const fiches = useMembres();
 
   const creation = useMutation({
     mutationFn: (ids: string[]) => creer({ data: { ids } }),
     onSuccess: (r) => {
       if (r.resultats.length) setAcces(r.resultats);
       for (const e of r.echecs) toast.error(e);
-      void client.invalidateQueries({ queryKey: ["admin_membres"] });
+      void client.invalidateQueries({ queryKey: ["coti"] });
     },
     onError: (e: Error) => toast.error(messageServeur(e.message)),
   });
@@ -93,13 +91,13 @@ export function AdminComptes() {
             </button>
           </div>
         </div>
-        {fiches.isPending ? (
-          <p className="empty-inline">Chargement…</p>
-        ) : fiches.error ? (
-          <p className="empty-inline">Les fiches n'ont pas pu être chargées.</p>
-        ) : (
+        <Etat
+          requete={fiches}
+          vide={!fiches.data?.length}
+          messageVide="Aucune fiche pour l'instant. Commencez par « Nouvelle fiche »."
+        >
           <div className="table-scroll">
-            <table className="operations-table">
+            <table className="operations-table as-cards comptes">
               <thead>
                 <tr>
                   <th>Membre</th>
@@ -110,28 +108,27 @@ export function AdminComptes() {
                 </tr>
               </thead>
               <tbody>
-                {fiches.data.map((f) => (
+                {fiches.data?.map((f) => (
                   <tr key={f.id} className={f.actif ? "" : "inactive-row"}>
                     <td>
                       <strong>{f.nom_complet}</strong>
                       {f.telephone && <div className="muted">{f.telephone}</div>}
                     </td>
-                    <td className="muted">{f.identifiant}</td>
-                    <td>
+                    <td className="c-role muted">{f.identifiant}</td>
+                    <td className="c-roles">
                       {f.roles.length ? f.roles.map((r) => LIBELLE_ROLE[r]).join(", ") : "Membre"}
                       {!f.actif && " · inactif"}
                     </td>
-                    <td>
-                      {f.user_id ? (
-                        <span className="status">
-                          <span />
-                          Actif
-                        </span>
+                    <td className="c-montant">
+                      {!f.actif ? (
+                        <Statut texte="Bloqué" ton="neutre" />
+                      ) : f.user_id ? (
+                        <Statut texte="Actif" ton="bon" />
                       ) : (
-                        <span className="status warning">À créer</span>
+                        <Statut texte="À créer" ton="attention" />
                       )}
                     </td>
-                    <td className="align-right">
+                    <td className="c-action align-right">
                       <button className="text-link" onClick={() => setEdition(f)}>
                         Modifier
                       </button>
@@ -147,17 +144,10 @@ export function AdminComptes() {
                     </td>
                   </tr>
                 ))}
-                {fiches.data.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="empty-inline">
-                      Aucune fiche pour l'instant.
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
           </div>
-        )}
+        </Etat>
       </section>
       {edition && (
         <FormulaireFiche
@@ -166,7 +156,8 @@ export function AdminComptes() {
         />
       )}
       <Dialog open={!!acces} onOpenChange={(o) => !o && setAcces(null)}>
-        <DialogContent>
+        {/* Un clic à côté ne doit pas faire perdre des mots de passe affichés une seule fois. */}
+        <DialogContent onInteractOutside={(e) => e.preventDefault()}>
           <DialogTitle>Accès à remettre</DialogTitle>
           <DialogDescription>
             Notez ou envoyez ces mots de passe maintenant : ils ne seront plus affichés. Chaque
@@ -185,9 +176,15 @@ export function AdminComptes() {
               </div>
             ))}
           </div>
-          <button className="btn primary" onClick={() => setAcces(null)}>
-            J'ai noté les accès
-          </button>
+          <div className="form-actions">
+            <button className="btn outline" onClick={() => void copier(acces ?? [])}>
+              <Copy size={15} />
+              Copier
+            </button>
+            <button className="btn primary" onClick={() => setAcces(null)}>
+              J'ai noté les accès
+            </button>
+          </div>
         </DialogContent>
       </Dialog>
     </>
@@ -201,9 +198,15 @@ function FormulaireFiche({ fiche, onClose }: { fiche: Fiche | null; onClose: () 
   const [telephone, setTelephone] = useState(fiche?.telephone ?? "");
   const [roles, setRoles] = useState<RoleBase[]>(fiche?.roles ?? []);
   const [actif, setActif] = useState(fiche?.actif ?? true);
+  const [adhesion, setAdhesion] = useState(fiche?.adhesion ?? aujourdhui());
   const [erreur, setErreur] = useState<string | null>(null);
+  const renommer = useServerFn(changerIdentifiant);
   const enregistrement = useMutation({
     mutationFn: async () => {
+      // Avec un accès déjà créé, le compte et la fiche doivent changer ensemble.
+      const nouveau = identifiant.trim().toLowerCase();
+      if (fiche?.user_id && nouveau !== fiche.identifiant)
+        await renommer({ data: { id: fiche.id, identifiant: nouveau } });
       const { error } = await supabase.rpc("admin_enregistrer_membre", {
         p_id: fiche?.id ?? null,
         p_identifiant: identifiant,
@@ -211,6 +214,7 @@ function FormulaireFiche({ fiche, onClose }: { fiche: Fiche | null; onClose: () 
         p_telephone: telephone,
         p_roles: roles,
         p_actif: actif,
+        p_adhesion: adhesion,
       });
       if (error)
         throw new Error(
@@ -221,10 +225,13 @@ function FormulaireFiche({ fiche, onClose }: { fiche: Fiche | null; onClose: () 
     },
     onSuccess: () => {
       toast.success("Fiche enregistrée.");
-      void client.invalidateQueries({ queryKey: ["admin_membres"] });
+      void client.invalidateQueries({ queryKey: ["coti"] });
       onClose();
     },
-    onError: (e: Error) => setErreur(e.message),
+    onError: (e: Error) => {
+      setErreur(messageServeur(e.message));
+      void client.invalidateQueries({ queryKey: ["coti"] });
+    },
   });
 
   function envoyer(e: FormEvent) {
@@ -257,6 +264,12 @@ function FormulaireFiche({ fiche, onClose }: { fiche: Fiche | null; onClose: () 
               onChange={(e) => setIdentifiant(e.target.value)}
               placeholder="ex. aminou"
             />
+            {fiche?.user_id && identifiant.trim().toLowerCase() !== fiche.identifiant && (
+              <span className="field-help">
+                Prévenez {nom.split(" ")[0]} : son mot de passe reste le même, mais il faudra se
+                connecter avec ce nouvel identifiant.
+              </span>
+            )}
           </label>
           <label>
             Téléphone
@@ -265,6 +278,19 @@ function FormulaireFiche({ fiche, onClose }: { fiche: Fiche | null; onClose: () 
               value={telephone}
               onChange={(e) => setTelephone(e.target.value)}
             />
+          </label>
+          <label>
+            Membre depuis le
+            <input
+              type="date"
+              required
+              max={aujourdhui()}
+              value={adhesion}
+              onChange={(e) => setAdhesion(e.target.value)}
+            />
+            <span className="field-help">
+              Seules les réunions tenues à partir de ce jour comptent dans ses cotisations.
+            </span>
           </label>
           <fieldset className="role-checks">
             <legend>Rôles au bureau</legend>

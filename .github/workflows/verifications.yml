@@ -1,0 +1,55 @@
+# Vérifie le site et la base à chaque proposition de changement, avant toute mise en ligne.
+name: Vérifications
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: verifications-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Types
+        run: bunx tsc --noEmit
+      - name: Règles de code
+        run: bun run lint
+      - name: Tests
+        run: bun run test
+      - name: Construction du site
+        run: bun run build
+  base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v5
+      - name: setup-complet.sql est à jour
+        run: sql/assembler.sh --verifier
+      - name: Installer la base
+        run: |
+          psql -q -v ON_ERROR_STOP=1 -f sql/tests/supabase-local.sql
+          psql -q -v ON_ERROR_STOP=1 -f sql/setup-complet.sql
+      - name: Droits et calculs
+        run: |
+          # Le script finit toujours par une « erreur » RAPPORT, qui annule ce qu'il a créé.
+          psql -q -f sql/tests/tests-droits-et-calculs.sql > rapport.txt 2>&1 || true
+          cat rapport.txt
+          grep -q "— 0 ECHEC sur" rapport.txt
