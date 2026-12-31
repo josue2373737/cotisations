@@ -1,36 +1,29 @@
-<!-- LOVABLE:BEGIN -->
-> [!IMPORTANT]
-> This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
-> published git history — force pushing, or rebasing/amending/squashing commits
-> that are already pushed — as it rewrites history on Lovable's side and the
-> user will likely lose their project history.
->
-> Commits you push to the connected branch sync back to Lovable and show up in
-> the editor, so keep the branch in a working state.
+# Règles du projet coti
 
-## What Lovable manages
+coti gère l'argent d'une vraie association : la justesse des comptes et la confidentialité passent avant tout.
+Les textes de l'application, les commentaires et les documents sont en français simple.
 
-Rules outside this block are the project's own. Change the pieces below in
-Lovable, not by hand. With the [Lovable MCP](https://mcp.lovable.dev)
-connected, `send_message` asks Lovable to do it; otherwise ask the user to
-use the editor.
+## Architecture
 
-- **Database.** Do not add or edit `supabase/migrations/` or `drizzle/`.
-  Ask Lovable to change the schema.
-- **Generated files.** Do not edit a file whose header says it is automatically
-  generated.
-- **AI gateway.** Keep model calls on Lovable's gateway, and keep
-  `LOVABLE_API_KEY` out of browser code.
-- **Connectors.** Lovable provides native connectors. `list_connectors` shows
-  which are enabled; `get_connector_setup_url` only returns the dashboard link. When a
-  connector is enabled, calls go through the connector gateway and need
-  `LOVABLE_API_KEY`. When Lovable does not provide one, users can bring their
-  own key and store it in Secrets.
-- **Secrets.** Lovable manages them. Do not put secret values in the repo.
-<!-- LOVABLE:END -->
+- TanStack Start (routes par fichiers) avec un `CotiShell` commun autour de l'`Outlet` racine, pour garder la même
+  navigation partout. Le site est un Worker Cloudflare construit par Vite et Nitro (`vite.config.ts`, `wrangler.jsonc`).
+- L'application exige une connexion (identifiant → `identifiant@<COTI_DOMAINE_COMPTES>`) et lit les rôles avec la
+  fonction SQL `mes_droits()`. Sans `VITE_SUPABASE_URL`, elle affiche seulement un écran « à configurer ».
+- Aucun chiffre inventé à l'écran : tout vient de la base. Une liste vide se dit, elle ne se remplit pas d'exemples.
+- Les lectures et écritures passent par `src/lib/coti-donnees.ts`. Les droits d'affichage sont dans
+  `src/lib/coti-acces.ts` ; ils doivent suivre ceux de la base (`sql/0002-droits.sql`), qui sont les seuls à protéger.
+- La clé `SUPABASE_SERVICE_ROLE_KEY` ne sert que dans `src/lib/comptes.functions.ts`, côté serveur.
 
-## Application architecture
-- Use TanStack Start file routes and a shared CotiShell around the root Outlet to keep navigation consistent.
-- Without `VITE_SUPABASE_URL`, the app runs in demonstration mode: example data and simulated actions must be explicitly marked as demonstrations, with no browser persistence or real financial writes.
-- With Supabase configured, the app requires a sign-in (identifiant → `identifiant@<COTI_DOMAINE_COMPTES>`) and takes roles from the `mes_droits()` RPC. Screens not yet wired to the database must keep showing that their figures are demonstrations.
-- The database is the owner's own Supabase project, not Lovable Cloud. Its schema lives in `sql/` (numbered files, run by hand in the Supabase SQL editor; never edit an applied file, add a new one) with tests in `sql/tests/`. Financial writes go only through the SQL functions of `sql/0003-fonctions.sql`; `operations` and `journal` are append-only.
+## Base de données
+
+- C'est le projet Supabase du propriétaire. Le schéma est dans `sql/`, en fichiers numérotés exécutés à la main dans
+  l'éditeur SQL. Ne jamais modifier un fichier déjà appliqué : en ajouter un nouveau, puis lancer `sql/assembler.sh`.
+- L'argent ne s'écrit que par les fonctions SQL (`saisir_operation`, `decision_tresorier`…). `operations` et `journal`
+  sont en ajout seul.
+- Tout changement de droits ou de calcul s'accompagne d'un test dans `sql/tests/tests-droits-et-calculs.sql`.
+  Ce script tourne aussi sur la vraie base : il ne doit rien supposer de son contenu et ne rien y laisser.
+
+## Git et secrets
+
+- Aucune valeur secrète dans le dépôt. Ne pas réécrire l'historique déjà publié de `main`.
+- Avant de publier : `bunx tsc --noEmit`, `bun run lint`, `bun run test`, `bun run build`.
